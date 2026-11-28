@@ -418,7 +418,7 @@ function getDefaultMealsForDate(dateStr: string, todayStr: string): Meal[] {
 }
 
 type MenuRecommendationItem = {
-  id_catalog: number;
+  id_catalog?: number;
   title: string;
   category: string;
   servingLabel: string;
@@ -693,14 +693,15 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
 function computeSlotQuotaInfo(
   slotKey: string,
   meals: Meal[],
-  dailyTargetCal = 1958
+  dailyTargetCal = 1958,
+  customMenusBySlot?: Record<string, MenuRecommendationItem[]>
 ) {
   const meta =
     MEAL_SLOTS_META.find((m) => m.slotKey === slotKey) || MEAL_SLOTS_META[1];
   const allocatedCal = Math.round(dailyTargetCal * meta.share);
-  const allocatedProt = Math.round(100 * meta.share);
-  const allocatedCarb = Math.round(190 * meta.share);
-  const allocatedFat = Math.round(60 * meta.share);
+  const allocatedProt = Math.round(((dailyTargetCal * 0.25) / 4) * meta.share);
+  const allocatedCarb = Math.round(((dailyTargetCal * 0.5) / 4) * meta.share);
+  const allocatedFat = Math.round(((dailyTargetCal * 0.25) / 9) * meta.share);
 
   const slotMeal = meals.find(
     (m) => m.name.toLowerCase() === meta.slotKey.toLowerCase()
@@ -726,9 +727,12 @@ function computeSlotQuotaInfo(
   const remainingCarb = Math.max(0, allocatedCarb - Math.round(consumedCarb));
   const remainingFat = Math.max(0, allocatedFat - Math.round(consumedFat));
 
+  const apiSlotPool = customMenusBySlot?.[meta.slotKey];
   const pool =
-    MENU_RECOMMENDATIONS_BY_SLOT[meta.slotKey] ||
-    MENU_RECOMMENDATIONS_BY_SLOT["Makan siang"];
+    apiSlotPool && apiSlotPool.length >= 3
+      ? apiSlotPool
+      : MENU_RECOMMENDATIONS_BY_SLOT[meta.slotKey] ||
+        MENU_RECOMMENDATIONS_BY_SLOT["Makan siang"];
 
   const fitting = pool.filter((item) => item.cal <= remainingCal);
   const others = pool
@@ -1117,6 +1121,7 @@ function AddFoodPanel({
   savingLoading,
   mealsList,
   dailyTargetCal = 1958,
+  apiMenusBySlot,
 }: {
   onSubmitFoodLog: (payload: {
     slotName: string;
@@ -1134,6 +1139,7 @@ function AddFoodPanel({
   savingLoading: boolean;
   mealsList: Meal[];
   dailyTargetCal?: number;
+  apiMenusBySlot?: Record<string, MenuRecommendationItem[]>;
 }) {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("Katalog");
@@ -1385,7 +1391,8 @@ function AddFoodPanel({
           const slotInfo = computeSlotQuotaInfo(
             activeMeal,
             mealsList,
-            dailyTargetCal
+            dailyTargetCal,
+            apiMenusBySlot
           );
           return (
             <div
@@ -1465,7 +1472,8 @@ function AddFoodPanel({
                   const info = computeSlotQuotaInfo(
                     slotMeta.slotKey,
                     mealsList,
-                    dailyTargetCal
+                    dailyTargetCal,
+                    apiMenusBySlot
                   );
                   const isSelectedSlot = activeMeal === slotMeta.slotKey;
                   return (
@@ -2225,6 +2233,10 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   const [mealsList, setMealsList] = useState<Meal[]>(() =>
     loadMealsForDate(selectedDate)
   );
+  const [apiTdeeDinamis, setApiTdeeDinamis] = useState<number>(1958);
+  const [apiMenusBySlot, setApiMenusBySlot] = useState<
+    Record<string, MenuRecommendationItem[]> | undefined
+  >(undefined);
 
   const [dailySummary, setDailySummary] = useState({
     totalCalories: "0 kkal",
@@ -2234,7 +2246,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     sisaEnergi: "1.958 kkal",
   });
 
-  const updateSummaryFromMeals = (meals: Meal[]) => {
+  const updateSummaryFromMeals = (meals: Meal[], targetOverride?: number) => {
     let totalCal = 0;
     let totalProt = 0;
     let totalCarb = 0;
@@ -2251,7 +2263,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       });
     });
 
-    const targetCal = 1958;
+    const targetCal = Math.round(targetOverride ?? apiTdeeDinamis ?? 1958);
     const sisa = Math.max(0, targetCal - Math.round(totalCal));
 
     setDailySummary({
@@ -2262,6 +2274,56 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       sisaEnergi: `${sisa.toLocaleString("id-ID")} kkal`,
     });
   };
+
+  useEffect(() => {
+    const thumbImages = [fotoHidangan, fotoHidangan2, fotoHidangan3];
+    axios
+      .get(
+        `http://127.0.0.1:8000/api/menu-recommendations?id_user=1&tanggal=${selectedDate}&slot_makan=Makan%20siang`
+      )
+      .then((res) => {
+        const data = res.data?.data;
+        if (!data) return;
+        const tdeeVal = Number(data.tdee_dinamis_kkal);
+        if (Number.isFinite(tdeeVal) && tdeeVal > 0) {
+          setApiTdeeDinamis(tdeeVal);
+        }
+        if (
+          data.rekomendasi_per_slot &&
+          typeof data.rekomendasi_per_slot === "object"
+        ) {
+          const mapped: Record<string, MenuRecommendationItem[]> = {};
+          Object.entries(data.rekomendasi_per_slot).forEach(
+            ([slotKey, items]: [string, any]) => {
+              if (Array.isArray(items)) {
+                mapped[slotKey] = items.map((it: any, idx: number) => {
+                  const numId = Number(it.id_catalog);
+                  return {
+                    id_catalog: Number.isInteger(numId) ? numId : undefined,
+                    title: String(it.nama_makanan),
+                    category: String(it.kategori),
+                    servingLabel: String(
+                      it.ukuran_sajian || `${Math.round(Number(it.berat_gram) || 100)} g`
+                    ),
+                    gram: Math.round(Number(it.berat_gram) || 100),
+                    cal: Math.round(Number(it.kalori) || 0),
+                    prot: Number(it.protein_g) || 0,
+                    carb: Number(it.karbohidrat_g) || 0,
+                    fat: Number(it.lemak_g) || 0,
+                    tag: String(it.label_gizi || "Menu sehat"),
+                    image: thumbImages[idx % thumbImages.length],
+                  };
+                });
+              }
+            }
+          );
+          setApiMenusBySlot(mapped);
+        }
+      })
+      .catch(() => {
+        // Fallback aman ke data lokal bila server tidak aktif
+      });
+  }, [selectedDate, mealsList]);
 
   useEffect(() => {
     localStorage.setItem("fitbite_journal_active_date", selectedDate);
@@ -2658,7 +2720,8 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
               onSubmitFoodLog={handleSubmitFoodLog}
               savingLoading={savingLoading}
               mealsList={mealsList}
-              dailyTargetCal={1958}
+              dailyTargetCal={apiTdeeDinamis}
+              apiMenusBySlot={apiMenusBySlot}
             />
           </div>
         </section>
@@ -2672,7 +2735,8 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
             const bottomSlotInfo = computeSlotQuotaInfo(
               recommendationMeal,
               mealsList,
-              1958
+              apiTdeeDinamis,
+              apiMenusBySlot
             );
             return (
               <>
