@@ -12,6 +12,14 @@ if not SQLALCHEMY_DATABASE_URL:
 if not SQLALCHEMY_DATABASE_URL.startswith(("postgresql://", "postgresql+")):
     raise ValueError("DATABASE_URL must use PostgreSQL.")
 
+# SQLAlchemy 2.1 memilih driver ``psycopg`` untuk URL PostgreSQL polos,
+# sedangkan requirements proyek memasang psycopg2-binary. Pakai driver yang
+# memang tersedia agar environment `.venv` dapat menyalakan backend.
+if SQLALCHEMY_DATABASE_URL.startswith("postgresql://"):
+    SQLALCHEMY_DATABASE_URL = SQLALCHEMY_DATABASE_URL.replace(
+        "postgresql://", "postgresql+psycopg2://", 1
+    )
+
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args={"connect_timeout": 2},
