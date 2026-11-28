@@ -768,6 +768,12 @@ function AddFoodPanel({
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [calorieRange, setCalorieRange] = useState<string>("all");
   const [activeSourceFilter, setActiveSourceFilter] = useState<string>("semua");
+  const [catalogItems, setCatalogItems] =
+    useState<CatalogFoodItem[]>(fallbackCatalogFoods);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogElapsedMs, setCatalogElapsedMs] = useState<number | null>(null);
+  const [catalogRefreshTick, setCatalogRefreshTick] = useState(0);
   const [selectedCatalog, setSelectedCatalog] =
     useState<CatalogFoodItem | null>(fallbackCatalogFoods[0]);
   const [portion, setPortion] = useState("1,5");
@@ -793,7 +799,7 @@ function AddFoodPanel({
   const [qaFat, setQaFat] = useState("");
   const [qaError, setQaError] = useState("");
 
-  // FIT-103: Debounce 300 ms untuk input kata kunci sebelum memfilter katalog
+  // FIT-103: Debounce 300 ms untuk input kata kunci sebelum mengirim kueri ke backend
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQuery(searchQuery.trim());
@@ -801,31 +807,85 @@ function AddFoodPanel({
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
-  const filteredCatalog = fallbackCatalogFoods.filter((item) => {
-    const matchCategory =
-      activeCategory === "Semua" || item.category === activeCategory;
-    const matchQuery = item.name
-      .toLowerCase()
-      .includes(debouncedQuery.toLowerCase());
-    const matchCalorie =
-      calorieRange === "all" ||
-      (calorieRange === "low" && item.calPer100g < 100) ||
-      (calorieRange === "medium" &&
-        item.calPer100g >= 100 &&
-        item.calPer100g <= 200) ||
-      (calorieRange === "high" && item.calPer100g > 200);
-    return matchCategory && matchQuery && matchCalorie;
-  });
-
+  // FIT-104: Ambil hasil pencarian & filter dari tabel food_catalog via GET /api/foods/search
   useEffect(() => {
-    setSelectedCatalog((prev) => {
-      if (filteredCatalog.length === 0) return null;
-      if (prev && filteredCatalog.some((item) => item.id_catalog === prev.id_catalog)) {
-        return prev;
-      }
-      return filteredCatalog[0];
-    });
-  }, [debouncedQuery, activeCategory, calorieRange, activeSourceFilter]);
+    const controller = new AbortController();
+    setCatalogLoading(true);
+    setCatalogError("");
+
+    const params: Record<string, string | number> = {
+      id_user: 1,
+      limit: 50,
+    };
+    if (debouncedQuery) {
+      params.q = debouncedQuery;
+    }
+    if (activeCategory !== "Semua") {
+      params.kategori = activeCategory;
+    }
+    if (calorieRange !== "all") {
+      params.kalori_range = calorieRange;
+    }
+    if (activeSourceFilter !== "semua") {
+      params.sumber = activeSourceFilter;
+    }
+
+    axios
+      .get("http://127.0.0.1:8000/api/foods/search", {
+        params,
+        signal: controller.signal,
+        timeout: 5000,
+      })
+      .then((res) => {
+        const rows = Array.isArray(res.data?.data) ? res.data.data : [];
+        const mapped: CatalogFoodItem[] = rows.map((row: any) => ({
+          id_catalog: row.id_catalog,
+          name: row.nama_makanan,
+          category: row.kategori,
+          servingLabel: row.ukuran_sajian,
+          baseGram: Number(row.berat_gram) || 100,
+          calPer100g: Number(row.kalori_per_100g) || 0,
+          protPer100g: Number(row.protein_per_100g) || 0,
+          carbPer100g: Number(row.karbo_per_100g) || 0,
+          fatPer100g: Number(row.lemak_per_100g) || 0,
+          source: row.sumber || "Katalog Lokal",
+          verified: Boolean(row.verified ?? true),
+        }));
+
+        setCatalogItems(mapped);
+        setCatalogElapsedMs(
+          typeof res.data?.elapsed_ms === "number" ? res.data.elapsed_ms : null
+        );
+        setSelectedCatalog((prev) => {
+          if (mapped.length === 0) return null;
+          if (prev && mapped.some((item) => item.id_catalog === prev.id_catalog)) {
+            return prev;
+          }
+          return mapped[0];
+        });
+      })
+      .catch((err) => {
+        if (axios.isCancel(err) || err?.code === "ERR_CANCELED") return;
+        setCatalogError(
+          "Gagal memuat katalog makanan dari server. Pastikan backend berjalan di port 8000."
+        );
+        setCatalogItems([]);
+        setSelectedCatalog(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setCatalogLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [
+    debouncedQuery,
+    activeCategory,
+    calorieRange,
+    activeSourceFilter,
+    catalogRefreshTick,
+  ]);
 
   const parsedPortion = Math.max(0, parseFloat(portion.replace(",", ".")) || 0);
   const previewGram = selectedCatalog ? Math.round(parsedPortion * 100) : 0;
@@ -841,6 +901,29 @@ function AddFoodPanel({
   const previewFat = selectedCatalog
     ? Number((selectedCatalog.fatPer100g * parsedPortion).toFixed(1))
     : 0;
+
+  const hasActiveCatalogFilters =
+    searchQuery.trim() !== "" ||
+    activeCategory !== "Semua" ||
+    calorieRange !== "all" ||
+    activeSourceFilter !== "semua";
+
+  const handleResetCatalogFilters = () => {
+    setSearchQuery("");
+    setDebouncedQuery("");
+    setActiveCategory("Semua");
+    setCalorieRange("all");
+    setActiveSourceFilter("semua");
+  };
+
+  const handleOpenQuickAddFromEmpty = () => {
+    const keyword = searchQuery.trim();
+    if (keyword) {
+      setQaName(keyword);
+    }
+    setQaError("");
+    setActiveTab("Quick Add");
+  };
 
   const handleAddCatalogItem = async () => {
     setNotice("");
@@ -1146,14 +1229,73 @@ function AddFoodPanel({
               })}
             </div>
 
-            <div className="flex w-full flex-col items-start gap-2.5">
-              {filteredCatalog.length === 0 ? (
-                <p className="text-xs text-[#728078] py-2">
-                  Makanan tidak ditemukan di katalog. Gunakan{" "}
-                  <strong>Quick Add</strong> di bawah.
-                </p>
+            {/* FIT-105: Info jumlah hasil + daftar terurut atau empty state */}
+            <div className="flex w-full items-center justify-between text-[11px] text-[#728078]">
+              <span>
+                {catalogLoading
+                  ? "Mencari makanan di katalog..."
+                  : `${catalogItems.length} makanan ditemukan`}
+              </span>
+              {!catalogLoading && catalogElapsedMs !== null && (
+                <span>{catalogElapsedMs} ms</span>
+              )}
+            </div>
+
+            <div className="flex max-h-[260px] w-full flex-col items-start gap-2.5 overflow-y-auto pr-1">
+              {catalogLoading ? (
+                <div className="flex w-full items-center justify-center gap-2 rounded-[10px] bg-[#f8faf6] px-4 py-6 text-xs text-[#728078]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#167653]" />
+                  <span>Memuat hasil dari katalog makanan...</span>
+                </div>
+              ) : catalogError ? (
+                <div className="flex w-full flex-col items-start gap-2.5 rounded-[10px] border border-red-200 bg-red-50/70 p-4 text-xs text-red-700">
+                  <p className={semiboldClass}>{catalogError}</p>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogRefreshTick((t) => t + 1)}
+                    className={`rounded-lg border border-red-300 bg-white px-3 py-1.5 text-[11px] text-red-700 hover:bg-red-50 cursor-pointer ${semiboldClass}`}
+                  >
+                    Coba lagi
+                  </button>
+                </div>
+              ) : catalogItems.length === 0 ? (
+                <div
+                  className="flex w-full flex-col items-center gap-2.5 rounded-[12px] border border-dashed border-[#d8e1d5] bg-[#f8faf6] p-5 text-center"
+                  data-testid="catalog-empty-state"
+                >
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#eaf3e9]">
+                    <Search className="h-5 w-5 text-[#167653]" />
+                  </div>
+                  <p className={`text-xs text-[#203d32] ${semiboldClass}`}>
+                    Makanan tidak ditemukan di katalog
+                    {debouncedQuery ? ` untuk "${debouncedQuery}"` : ""}.
+                  </p>
+                  <p className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}>
+                    Coba ubah kata kunci atau filter kalori, atau catat makanan
+                    langsung menggunakan Quick Add.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleOpenQuickAddFromEmpty}
+                      className={`inline-flex items-center gap-1.5 rounded-lg bg-[#167653] px-3.5 py-2 text-xs text-white transition-colors hover:bg-[#125f43] cursor-pointer ${semiboldClass}`}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Gunakan Quick Add</span>
+                    </button>
+                    {hasActiveCatalogFilters && (
+                      <button
+                        type="button"
+                        onClick={handleResetCatalogFilters}
+                        className={`rounded-lg border border-[#e1e7df] bg-white px-3 py-2 text-xs text-[#203d32] transition-colors hover:bg-[#f0f3ec] cursor-pointer ${semiboldClass}`}
+                      >
+                        Reset filter
+                      </button>
+                    )}
+                  </div>
+                </div>
               ) : (
-                filteredCatalog.map((item) => {
+                catalogItems.map((item) => {
                   const isSelected =
                     selectedCatalog?.id_catalog === item.id_catalog;
                   return (
@@ -1188,7 +1330,7 @@ function AddFoodPanel({
                         </span>
                       </span>
                       <span
-                        className={`text-[11px] text-[#167653] ${semiboldClass}`}
+                        className={`shrink-0 text-[11px] text-[#167653] ${semiboldClass}`}
                       >
                         {isSelected ? "Terverifikasi" : "Pilih"}
                       </span>
