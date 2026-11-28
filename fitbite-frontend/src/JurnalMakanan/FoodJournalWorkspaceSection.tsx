@@ -417,40 +417,347 @@ function getDefaultMealsForDate(dateStr: string, todayStr: string): Meal[] {
   }));
 }
 
-const recommendations = [
+type MenuRecommendationItem = {
+  id_catalog: number;
+  title: string;
+  category: string;
+  servingLabel: string;
+  gram: number;
+  cal: number;
+  prot: number;
+  carb: number;
+  fat: number;
+  tag: string;
+  image: string;
+};
+
+type MealSlotMeta = {
+  slotKey: string;
+  displayLabel: string;
+  shortLabel: string;
+  share: number;
+  timeRange: string;
+};
+
+const MEAL_SLOTS_META: MealSlotMeta[] = [
   {
-    title: "Gado-gado, saus terpisah",
-    detail: "250 g • 330 kkal • protein 18 g",
-    gram: 250,
-    cal: 330,
-    prot: 18,
-    carb: 32,
-    fat: 14,
-    image: fotoHidangan,
+    slotKey: "Sarapan",
+    displayLabel: "Sarapan",
+    shortLabel: "Sarapan",
+    share: 0.25,
+    timeRange: "06.00 – 10.00 WIB",
   },
   {
-    title: "Pepes ikan & nasi merah",
-    detail: "280 g • 420 kkal • protein 32 g",
-    gram: 280,
-    cal: 420,
-    prot: 32,
-    carb: 45,
-    fat: 11,
-    image: fotoHidangan3,
+    slotKey: "Makan siang",
+    displayLabel: "Makan Siang",
+    shortLabel: "Makan Siang",
+    share: 0.35,
+    timeRange: "11.30 – 14.30 WIB",
   },
   {
-    title: "Soto ayam bening",
-    detail: "350 g • 350 kkal • protein 27 g",
-    gram: 350,
-    cal: 350,
-    prot: 27,
-    carb: 30,
-    fat: 12,
-    image: fotoHidangan2,
+    slotKey: "Makan malam",
+    displayLabel: "Makan Malam",
+    shortLabel: "Makan Malam",
+    share: 0.25,
+    timeRange: "17.30 – 20.00 WIB",
+  },
+  {
+    slotKey: "Camilan",
+    displayLabel: "Snack (Camilan)",
+    shortLabel: "Snack",
+    share: 0.15,
+    timeRange: "15.00 – 17.00 WIB",
   },
 ];
 
-const tabs = ["Katalog", "Foto AI", "Barcode", "Quick Add"];
+// Daftar saran menu sehat per waktu makan berbasis food_catalog (FIT-137 / FIT-138)
+const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
+  Sarapan: [
+    {
+      id_catalog: 3,
+      title: "Oatmeal Matang & Pisang Cavendish",
+      category: "Pokok & Buah",
+      servingLabel: "1 mangkuk + 1 buah",
+      gram: 218,
+      cal: 176,
+      prot: 3.8,
+      carb: 39.0,
+      fat: 1.8,
+      tag: "Tinggi serat",
+      image: fotoHidangan,
+    },
+    {
+      id_catalog: 24,
+      title: "Greek Yogurt Plain & Apel Fuji Segar",
+      category: "Protein & Buah",
+      servingLabel: "1 cup + 1 buah",
+      gram: 300,
+      cal: 195,
+      prot: 15.5,
+      carb: 31.0,
+      fat: 1.8,
+      tag: "Tinggi protein",
+      image: fotoHidangan3,
+    },
+    {
+      id_catalog: 5,
+      title: "Roti Gandum Utuh & Telur Ayam Rebus",
+      category: "Pokok & Lauk",
+      servingLabel: "2 lembar + 1 butir",
+      gram: 130,
+      cal: 268,
+      prot: 14.3,
+      carb: 34.6,
+      fat: 7.7,
+      tag: "Energi pagi stabil",
+      image: fotoHidangan2,
+    },
+    {
+      id_catalog: 9,
+      title: "Telur Ayam Rebus & Alpukat Mentega",
+      category: "Lauk & Lemak Sehat",
+      servingLabel: "2 butir + 1/2 buah",
+      gram: 200,
+      cal: 316,
+      prot: 14.6,
+      carb: 9.7,
+      fat: 25.3,
+      tag: "Kenyang lebih lama",
+      image: fotoHidangan,
+    },
+  ],
+  "Makan siang": [
+    {
+      id_catalog: 14,
+      title: "Ikan Nila Bakar, Nasi Merah & Sayur Asem",
+      category: "Nusantara Sehat",
+      servingLabel: "1 porsi lengkap",
+      gram: 350,
+      cal: 299,
+      prot: 30.6,
+      carb: 34.0,
+      fat: 4.2,
+      tag: "Rendah lemak",
+      image: fotoHidangan,
+    },
+    {
+      id_catalog: 13,
+      title: "Gado-gado Tahu Kukus, Saus Terpisah",
+      category: "Nabati & Sayur",
+      servingLabel: "1 porsi sedang",
+      gram: 250,
+      cal: 330,
+      prot: 18.0,
+      carb: 32.0,
+      fat: 14.0,
+      tag: "Kaya serat",
+      image: fotoHidangan2,
+    },
+    {
+      id_catalog: 8,
+      title: "Dada Ayam Panggang, Nasi Merah & Brokoli",
+      category: "Tinggi Protein",
+      servingLabel: "1 porsi lengkap",
+      gram: 300,
+      cal: 341,
+      prot: 34.5,
+      carb: 31.4,
+      fat: 9.1,
+      tag: "Makro seimbang",
+      image: fotoHidangan3,
+    },
+    {
+      id_catalog: 15,
+      title: "Pepes Ikan Salmon & Nasi Merah",
+      category: "Protein & Omega-3",
+      servingLabel: "1 porsi",
+      gram: 280,
+      cal: 420,
+      prot: 32.0,
+      carb: 45.0,
+      fat: 11.0,
+      tag: "Padat nutrisi",
+      image: fotoHidangan3,
+    },
+  ],
+  "Makan malam": [
+    {
+      id_catalog: 14,
+      title: "Ikan Nila Bakar & Sayur Bening Bayam",
+      category: "Ringan Malam",
+      servingLabel: "1 ekor + 1 mangkuk",
+      gram: 250,
+      cal: 173,
+      prot: 28.8,
+      carb: 8.5,
+      fat: 3.1,
+      tag: "Rendah kalori",
+      image: fotoHidangan3,
+    },
+    {
+      id_catalog: 13,
+      title: "Tahu Putih Kukus, Tempe & Brokoli Kukus",
+      category: "Nabati Sehat",
+      servingLabel: "1 porsi nabati",
+      gram: 250,
+      cal: 229,
+      prot: 18.0,
+      carb: 18.9,
+      fat: 10.0,
+      tag: "Ramah pencernaan",
+      image: fotoHidangan,
+    },
+    {
+      id_catalog: 7,
+      title: "Dada Ayam Rebus & Capcay Kuah Komplit",
+      category: "Tinggi Protein",
+      servingLabel: "1 potong + 1 mangkuk",
+      gram: 250,
+      cal: 260,
+      prot: 36.0,
+      carb: 10.0,
+      fat: 7.6,
+      tag: "Tinggi protein",
+      image: fotoHidangan2,
+    },
+    {
+      id_catalog: 4,
+      title: "Soto Ayam Bening & Kentang Rebus",
+      category: "Hangat & Seimbang",
+      servingLabel: "1 mangkuk",
+      gram: 350,
+      cal: 350,
+      prot: 27.0,
+      carb: 30.0,
+      fat: 12.0,
+      tag: "Hangat & nyaman",
+      image: fotoHidangan2,
+    },
+  ],
+  Camilan: [
+    {
+      id_catalog: 24,
+      title: "Greek Yogurt Plain Low Fat",
+      category: "Snack Protein",
+      servingLabel: "1 cup",
+      gram: 150,
+      cal: 100,
+      prot: 15.0,
+      carb: 6.0,
+      fat: 1.5,
+      tag: "Tinggi protein",
+      image: fotoHidangan3,
+    },
+    {
+      id_catalog: 25,
+      title: "Edamame Rebus Segar",
+      category: "Snack Nabati",
+      servingLabel: "1 mangkuk kecil",
+      gram: 100,
+      cal: 122,
+      prot: 11.0,
+      carb: 10.0,
+      fat: 5.0,
+      tag: "Kaya serat",
+      image: fotoHidangan,
+    },
+    {
+      id_catalog: 19,
+      title: "Pepaya Potong & Jeruk Manis Sunkist",
+      category: "Buah Segar",
+      servingLabel: "1 mangkuk buah",
+      gram: 280,
+      cal: 124,
+      prot: 2.1,
+      carb: 30.4,
+      fat: 0.6,
+      tag: "Segar & ringan",
+      image: fotoHidangan2,
+    },
+    {
+      id_catalog: 23,
+      title: "Almond Panggang Tanpa Garam",
+      category: "Kacang Sehat",
+      servingLabel: "1 genggam",
+      gram: 30,
+      cal: 170,
+      prot: 6.0,
+      carb: 6.0,
+      fat: 15.0,
+      tag: "Lemak sehat",
+      image: fotoHidangan,
+    },
+  ],
+};
+
+function computeSlotQuotaInfo(
+  slotKey: string,
+  meals: Meal[],
+  dailyTargetCal = 1958
+) {
+  const meta =
+    MEAL_SLOTS_META.find((m) => m.slotKey === slotKey) || MEAL_SLOTS_META[1];
+  const allocatedCal = Math.round(dailyTargetCal * meta.share);
+  const allocatedProt = Math.round(100 * meta.share);
+  const allocatedCarb = Math.round(190 * meta.share);
+  const allocatedFat = Math.round(60 * meta.share);
+
+  const slotMeal = meals.find(
+    (m) => m.name.toLowerCase() === meta.slotKey.toLowerCase()
+  );
+  let consumedCal = 0;
+  let consumedProt = 0;
+  let consumedCarb = 0;
+  let consumedFat = 0;
+
+  if (slotMeal) {
+    slotMeal.items.forEach((it) => {
+      consumedCal += Math.max(0, parseFloat(it.calories) || 0);
+      if (it.nutrients && it.nutrients.length === 3) {
+        consumedProt += Math.max(0, Number(it.nutrients[0]) || 0);
+        consumedCarb += Math.max(0, Number(it.nutrients[1]) || 0);
+        consumedFat += Math.max(0, Number(it.nutrients[2]) || 0);
+      }
+    });
+  }
+
+  const remainingCal = Math.max(0, allocatedCal - Math.round(consumedCal));
+  const remainingProt = Math.max(0, allocatedProt - Math.round(consumedProt));
+  const remainingCarb = Math.max(0, allocatedCarb - Math.round(consumedCarb));
+  const remainingFat = Math.max(0, allocatedFat - Math.round(consumedFat));
+
+  const pool =
+    MENU_RECOMMENDATIONS_BY_SLOT[meta.slotKey] ||
+    MENU_RECOMMENDATIONS_BY_SLOT["Makan siang"];
+
+  const fitting = pool.filter((item) => item.cal <= remainingCal);
+  const others = pool
+    .filter((item) => item.cal > remainingCal)
+    .sort((a, b) => a.cal - b.cal);
+
+  // Pastikan minimal 3 rekomendasi menu sehat ditampilkan (prioritas yang pas sisa kuota)
+  const selectedMenus = [...fitting, ...others].slice(
+    0,
+    Math.max(3, fitting.length)
+  );
+
+  return {
+    meta,
+    allocatedCal,
+    consumedCal: Math.round(consumedCal),
+    remainingCal,
+    remainingProt,
+    remainingCarb,
+    remainingFat,
+    fittingCount: fitting.length,
+    menus: selectedMenus.map((item) => ({
+      ...item,
+      fitsQuota: item.cal <= remainingCal,
+    })),
+  };
+}
+
+const tabs = ["Katalog", "Rekomendasi Menu", "Foto AI", "Barcode", "Quick Add"];
 const mealTabs = ["Sarapan", "Makan siang", "Makan malam", "Camilan"];
 
 const textClass = "[font-family:'Inter-Regular',Helvetica] font-normal";
@@ -463,39 +770,54 @@ function SegmentedTabs({
   selected,
   onSelect,
   small = false,
+  testIdPrefix,
 }: {
   values: string[];
   selected: string;
   onSelect: (value: string) => void;
   small?: boolean;
+  testIdPrefix?: string;
 }) {
+  const isDense = values.length > 4;
   return (
-    <div className="flex w-full gap-[5px] overflow-hidden rounded-[10px] bg-[#f0f3ec] p-[5px]">
-      {values.map((value) => (
-        <button
-          key={value}
-          type="button"
-          onClick={() => onSelect(value)}
-          className={`flex flex-1 items-center justify-center rounded-[7px] px-3 ${
-            small ? "py-[9px]" : "py-[9px]"
-          } transition-all cursor-pointer ${
-            selected === value
-              ? "bg-white shadow-xs"
-              : "hover:bg-white/50 text-[#728078]"
-          }`}
-          aria-pressed={selected === value}
-        >
-          <span
-            className={`whitespace-nowrap text-xs leading-[18px] ${
+    <div
+      className={`flex w-full ${
+        isDense ? "flex-wrap xl:flex-nowrap gap-1" : "gap-[5px]"
+      } rounded-[10px] bg-[#f0f3ec] p-[5px]`}
+    >
+      {values.map((value) => {
+        const slug = value.toLowerCase().replace(/\s+/g, "-");
+        return (
+          <button
+            key={value}
+            type="button"
+            data-testid={testIdPrefix ? `${testIdPrefix}-${slug}` : undefined}
+            onClick={() => onSelect(value)}
+            className={`flex flex-1 items-center justify-center rounded-[7px] ${
+              isDense ? "px-2 py-2" : "px-3 py-[9px]"
+            } ${small ? "py-2" : ""} transition-all cursor-pointer ${
               selected === value
-                ? `${boldClass} text-[#167653]`
-                : `${mediumClass} text-[#728078]`
+                ? "bg-white shadow-xs"
+                : "hover:bg-white/50 text-[#728078]"
             }`}
+            aria-pressed={selected === value}
           >
-            {value}
-          </span>
-        </button>
-      ))}
+            <span
+              className={`whitespace-nowrap ${
+                isDense
+                  ? "text-[11px] 2xl:text-xs leading-[17px]"
+                  : "text-xs leading-[18px]"
+              } ${
+                selected === value
+                  ? `${boldClass} text-[#167653]`
+                  : `${mediumClass} text-[#728078]`
+              }`}
+            >
+              {value}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -793,6 +1115,8 @@ function Field({
 function AddFoodPanel({
   onSubmitFoodLog,
   savingLoading,
+  mealsList,
+  dailyTargetCal = 1958,
 }: {
   onSubmitFoodLog: (payload: {
     slotName: string;
@@ -808,6 +1132,8 @@ function AddFoodPanel({
     customDetail?: string;
   }) => Promise<boolean>;
   savingLoading: boolean;
+  mealsList: Meal[];
+  dailyTargetCal?: number;
 }) {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("Katalog");
@@ -1047,12 +1373,225 @@ function AddFoodPanel({
           values={tabs}
           selected={activeTab}
           onSelect={setActiveTab}
+          testIdPrefix="tab"
         />
         <SegmentedTabs
           values={mealTabs}
           selected={activeMeal}
           onSelect={setActiveMeal}
+          testIdPrefix="slot-tab"
         />
+        {activeTab === "Rekomendasi Menu" && (() => {
+          const slotInfo = computeSlotQuotaInfo(
+            activeMeal,
+            mealsList,
+            dailyTargetCal
+          );
+          return (
+            <div
+              data-testid="panel-rekomendasi-menu"
+              className="flex w-full flex-col items-start gap-3.5"
+            >
+              {/* Ringkasan 4 Waktu Makan & Sisa Kuota Slot */}
+              <div className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#dcebb2] bg-[#eaf3e9] p-4 text-[#203d32]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs text-[#167653]">
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#167653]" />
+                    <strong className={boldClass}>
+                      Rekomendasi {slotInfo.meta.displayLabel}
+                    </strong>
+                  </div>
+                  <span
+                    className={`rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] text-[#167653] ${semiboldClass}`}
+                  >
+                    Alokasi {Math.round(slotInfo.meta.share * 100)}% •{" "}
+                    {slotInfo.meta.timeRange}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 rounded-[9px] bg-white/85 p-2.5 text-center">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[#728078]">
+                      Kuota Slot
+                    </span>
+                    <strong className={`text-xs text-[#203d32] ${boldClass}`}>
+                      {slotInfo.allocatedCal} kkal
+                    </strong>
+                  </div>
+                  <div className="flex flex-col border-x border-[#e1e7df]">
+                    <span className="text-[10px] text-[#728078]">
+                      Terpakai
+                    </span>
+                    <strong className={`text-xs text-[#203d32] ${boldClass}`}>
+                      {slotInfo.consumedCal} kkal
+                    </strong>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-[#728078]">
+                      Sisa Kuota
+                    </span>
+                    <strong
+                      data-testid="sisa-kuota-slot-tab"
+                      className={`text-xs text-[#167653] ${boldClass}`}
+                    >
+                      {slotInfo.remainingCal} kkal
+                    </strong>
+                  </div>
+                </div>
+
+                <p className={`text-[11px] leading-[16px] text-[#5c6b62] ${textClass}`}>
+                  Target makro slot tersisa:{" "}
+                  <strong className={semiboldClass}>
+                    Protein {slotInfo.remainingProt} g
+                  </strong>{" "}
+                  ·{" "}
+                  <strong className={semiboldClass}>
+                    Karbo {slotInfo.remainingCarb} g
+                  </strong>{" "}
+                  ·{" "}
+                  <strong className={semiboldClass}>
+                    Lemak {slotInfo.remainingFat} g
+                  </strong>
+                </p>
+              </div>
+
+              {/* Pilihan Cepat 4 Waktu Makan */}
+              <div
+                role="group"
+                aria-label="Pilihan 4 waktu makan rekomendasi"
+                className="grid w-full grid-cols-2 sm:grid-cols-4 gap-2"
+              >
+                {MEAL_SLOTS_META.map((slotMeta) => {
+                  const info = computeSlotQuotaInfo(
+                    slotMeta.slotKey,
+                    mealsList,
+                    dailyTargetCal
+                  );
+                  const isSelectedSlot = activeMeal === slotMeta.slotKey;
+                  return (
+                    <button
+                      key={slotMeta.slotKey}
+                      type="button"
+                      data-testid={`pilihan-waktu-${slotMeta.shortLabel
+                        .toLowerCase()
+                        .replace(/\s+/g, "-")}`}
+                      aria-pressed={isSelectedSlot}
+                      onClick={() => setActiveMeal(slotMeta.slotKey)}
+                      className={`flex flex-col items-start gap-0.5 rounded-[10px] border p-2.5 text-left transition-colors cursor-pointer ${
+                        isSelectedSlot
+                          ? "border-[#167653] bg-[#eaf3e9]"
+                          : "border-[#e1e7df] bg-[#f8faf6] hover:bg-[#eaf3e9]/60"
+                      }`}
+                    >
+                      <span
+                        className={`text-[11px] leading-4 ${
+                          isSelectedSlot
+                            ? `${boldClass} text-[#167653]`
+                            : `${semiboldClass} text-[#203d32]`
+                        }`}
+                      >
+                        {slotMeta.shortLabel}
+                      </span>
+                      <span className="text-[10px] text-[#728078]">
+                        Sisa {info.remainingCal} kkal
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Daftar Kartu Saran Menu */}
+              <div
+                data-testid="daftar-kartu-saran-menu-tab"
+                className="flex w-full flex-col gap-2.5"
+              >
+                {slotInfo.menus.map((menu) => (
+                  <article
+                    key={`${activeMeal}-${menu.title}`}
+                    data-testid="kartu-saran-menu-tab"
+                    className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#e1e7df] bg-[#f8faf6] p-3 transition-shadow hover:shadow-xs"
+                  >
+                    <div className="flex items-start gap-3">
+                      <img
+                        src={menu.image}
+                        alt={menu.title}
+                        className="h-16 w-16 shrink-0 rounded-[9px] object-cover"
+                      />
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] ${
+                              menu.fitsQuota
+                                ? "bg-[#eaf3e9] text-[#167653]"
+                                : "bg-[#fbf2e2] text-[#a86c24]"
+                            } ${semiboldClass}`}
+                          >
+                            {menu.fitsQuota
+                              ? "Pas dengan sisa kuota"
+                              : "Opsi porsi ringan"}
+                          </span>
+                          <span
+                            className={`text-xs text-[#167653] ${boldClass}`}
+                          >
+                            {menu.cal} kkal
+                          </span>
+                        </div>
+                        <h4
+                          className={`text-[13px] leading-[19px] text-[#203d32] ${boldClass}`}
+                        >
+                          {menu.title}
+                        </h4>
+                        <p className={`text-[11px] text-[#728078] ${textClass}`}>
+                          {menu.servingLabel} ({menu.gram} g) • {menu.tag}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-[#5c6b62]">
+                          <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                            Protein {String(menu.prot).replace(".", ",")} g
+                          </span>
+                          <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                            Karbo {String(menu.carb).replace(".", ",")} g
+                          </span>
+                          <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                            Lemak {String(menu.fat).replace(".", ",")} g
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingLoading}
+                      onClick={async () => {
+                        setNotice("");
+                        const ok = await onSubmitFoodLog({
+                          slotName: activeMeal,
+                          method: "katalog",
+                          id_catalog: menu.id_catalog,
+                          name: menu.title,
+                          portionMultiplier: 1,
+                          baseGram: menu.gram,
+                          calPer100g: menu.cal,
+                          protPer100g: menu.prot,
+                          carbPer100g: menu.carb,
+                          fatPer100g: menu.fat,
+                          customDetail: `${menu.servingLabel} • ${menu.gram} g`,
+                        });
+                        if (ok) {
+                          setNotice(
+                            `✓ ${menu.title} (${menu.cal} kkal) berhasil dicatat ke ${activeMeal}!`
+                          );
+                        }
+                      }}
+                      className={`flex min-h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[#167653] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 cursor-pointer ${semiboldClass}`}
+                    >
+                      <Plus className="h-3.5 w-3.5 shrink-0" />
+                      <span>Pilih &amp; catat ke {activeMeal}</span>
+                    </button>
+                  </article>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
         {activeTab === "Katalog" && (
           <>
             <label className="flex w-full flex-col items-start gap-[7px]">
@@ -2118,80 +2657,156 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
             <AddFoodPanel
               onSubmitFoodLog={handleSubmitFoodLog}
               savingLoading={savingLoading}
+              mealsList={mealsList}
+              dailyTargetCal={1958}
             />
           </div>
         </section>
 
-        <section className="flex w-full flex-col gap-[15px]">
-          <div className="flex items-start justify-between">
-            <h2
-              className={`text-[19px] leading-[28.5px] text-[#203d32] ${boldClass}`}
-            >
-              Ide menu lokal untukmu
-            </h2>
-            <p
-              className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
-            >
-              Rekomendasi bukan aturan • nilai estimasi
-            </p>
-          </div>
-          <SegmentedTabs
-            values={mealTabs}
-            selected={recommendationMeal}
-            onSelect={setRecommendationMeal}
-          />
-          <div className="grid grid-cols-3 gap-5">
-            {recommendations.map((rec) => (
-              <article
-                key={rec.title}
-                className="flex flex-col gap-[13px] overflow-hidden rounded-2xl border border-solid border-[#e1e7df] bg-white p-3 shadow-xs hover:shadow-sm transition-shadow"
-              >
-                <img
-                  className="h-[150px] w-full rounded-[10px] object-cover"
-                  src={rec.image}
-                  alt={rec.title}
-                />
-                <div className="flex flex-col gap-[7px] px-[5px] flex-1">
-                  <h3
-                    className={`text-[15px] leading-[22.5px] text-[#203d32] ${boldClass}`}
+        <section
+          id="rekomendasi-menu"
+          data-testid="section-rekomendasi-menu"
+          className="flex w-full flex-col gap-[15px]"
+        >
+          {(() => {
+            const bottomSlotInfo = computeSlotQuotaInfo(
+              recommendationMeal,
+              mealsList,
+              1958
+            );
+            return (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex flex-col gap-0.5">
+                    <h2
+                      className={`text-[19px] leading-[28.5px] text-[#203d32] ${boldClass}`}
+                    >
+                      Rekomendasi Menu Sesuai Kuota
+                    </h2>
+                    <p
+                      className={`text-xs leading-[18px] text-[#728078] ${textClass}`}
+                    >
+                      Saran menu sehat dari katalog untuk{" "}
+                      <strong className={semiboldClass}>
+                        {bottomSlotInfo.meta.displayLabel}
+                      </strong>{" "}
+                      • Sisa kuota slot:{" "}
+                      <strong className={`text-[#167653] ${semiboldClass}`}>
+                        {bottomSlotInfo.remainingCal} kkal
+                      </strong>{" "}
+                      (dari {bottomSlotInfo.allocatedCal} kkal) • Kebutuhan
+                      makro: P {bottomSlotInfo.remainingProt} g · K{" "}
+                      {bottomSlotInfo.remainingCarb} g · L{" "}
+                      {bottomSlotInfo.remainingFat} g
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full bg-[#eaf3e9] px-3 py-1 text-[11px] leading-[16.5px] text-[#167653] ${semiboldClass}`}
                   >
-                    {rec.title}
-                  </h3>
-                  <p
-                    className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
-                  >
-                    {rec.detail}
-                  </p>
-                  <p
-                    className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass} mt-auto pt-1`}
-                  >
-                    Sesuaikan porsi dan bahan sebelum mencatat.
-                  </p>
+                    Alokasi {Math.round(bottomSlotInfo.meta.share * 100)}% •
+                    nilai estimasi
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  disabled={savingLoading}
-                  onClick={() => {
-                    handleSubmitFoodLog({
-                      slotName: recommendationMeal,
-                      method: "katalog",
-                      name: rec.title,
-                      portionMultiplier: 1,
-                      baseGram: rec.gram,
-                      calPer100g: rec.cal,
-                      protPer100g: rec.prot,
-                      carbPer100g: rec.carb,
-                      fatPer100g: rec.fat,
-                      customDetail: `${rec.gram} g`,
-                    });
-                  }}
-                  className={`flex min-h-11 w-full items-center justify-center rounded-[10px] border border-solid border-[#e1e7df] bg-white px-[18px] py-[11px] text-sm text-[#167653] transition-colors hover:bg-[#eaf3e9] cursor-pointer ${semiboldClass}`}
+
+                <SegmentedTabs
+                  values={mealTabs}
+                  selected={recommendationMeal}
+                  onSelect={setRecommendationMeal}
+                  testIdPrefix="rekomendasi-waktu"
+                />
+
+                <div
+                  data-testid="daftar-kartu-saran-menu"
+                  className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
                 >
-                  Pilih &amp; catat ke {recommendationMeal}
-                </button>
-              </article>
-            ))}
-          </div>
+                  {bottomSlotInfo.menus.map((rec) => (
+                    <article
+                      key={`${recommendationMeal}-${rec.title}`}
+                      data-testid="kartu-saran-menu"
+                      className="flex flex-col gap-2.5 overflow-hidden rounded-2xl border border-solid border-[#e1e7df] bg-white p-3 shadow-xs hover:shadow-sm transition-shadow"
+                    >
+                      <div className="relative">
+                        <img
+                          className="h-[136px] w-full rounded-[10px] object-cover"
+                          src={rec.image}
+                          alt={rec.title}
+                        />
+                        <span
+                          className={`absolute top-2.5 left-2.5 rounded-full px-2.5 py-0.5 text-[10px] shadow-2xs ${
+                            rec.fitsQuota
+                              ? "bg-[#167653] text-white"
+                              : "bg-[#fbf2e2] text-[#a86c24]"
+                          } ${semiboldClass}`}
+                        >
+                          {rec.fitsQuota
+                            ? "Pas sisa kuota"
+                            : "Opsi porsi ringan"}
+                        </span>
+                        <span
+                          className={`absolute top-2.5 right-2.5 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] text-[#203d32] shadow-2xs ${boldClass}`}
+                        >
+                          {rec.cal} kkal
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col gap-[5px] px-[2px] flex-1">
+                        <span
+                          className={`text-[10px] leading-3.5 uppercase tracking-wider text-[#167653] ${semiboldClass}`}
+                        >
+                          {rec.category} • {rec.tag}
+                        </span>
+                        <h3
+                          className={`text-[14px] leading-[20px] text-[#203d32] ${boldClass}`}
+                        >
+                          {rec.title}
+                        </h3>
+                        <p
+                          className={`text-[11px] leading-[16px] text-[#728078] ${textClass}`}
+                        >
+                          {rec.servingLabel} • {rec.gram} g
+                        </p>
+                        <div className="mt-auto flex flex-wrap items-center gap-1 pt-1.5 text-[10px] text-[#5c6b62]">
+                          <span className="rounded-md bg-[#f0f3ec] px-1.5 py-0.5 font-medium text-[#203d32]">
+                            P {String(rec.prot).replace(".", ",")} g
+                          </span>
+                          <span className="rounded-md bg-[#f0f3ec] px-1.5 py-0.5 font-medium text-[#203d32]">
+                            K {String(rec.carb).replace(".", ",")} g
+                          </span>
+                          <span className="rounded-md bg-[#f0f3ec] px-1.5 py-0.5 font-medium text-[#203d32]">
+                            L {String(rec.fat).replace(".", ",")} g
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={savingLoading}
+                        onClick={() => {
+                          handleSubmitFoodLog({
+                            slotName: recommendationMeal,
+                            method: "katalog",
+                            id_catalog: rec.id_catalog,
+                            name: rec.title,
+                            portionMultiplier: 1,
+                            baseGram: rec.gram,
+                            calPer100g: rec.cal,
+                            protPer100g: rec.prot,
+                            carbPer100g: rec.carb,
+                            fatPer100g: rec.fat,
+                            customDetail: `${rec.servingLabel} • ${rec.gram} g`,
+                          });
+                        }}
+                        className={`flex min-h-8 w-full items-center justify-center gap-1 rounded-[8px] border border-solid border-[#cfe0d5] bg-[#f8faf6] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-[#167653] transition-colors hover:bg-[#eaf3e9] hover:border-[#167653]/40 disabled:opacity-60 cursor-pointer ${semiboldClass}`}
+                      >
+                        <Plus className="h-3.5 w-3.5 shrink-0" />
+                        <span>Pilih &amp; catat ke {recommendationMeal}</span>
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              </>
+            );
+          })()}
         </section>
       </div>
 
