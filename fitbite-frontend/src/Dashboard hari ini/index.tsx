@@ -159,6 +159,16 @@ export const DashboardHariIni = () => {
   const [calorieTargetError, setCalorieTargetError] = useState("");
   const [calorieTargetLoading, setCalorieTargetLoading] = useState(true);
   const [calorieTargetRetry, setCalorieTargetRetry] = useState(0);
+  const [energyScore, setEnergyScore] = useState(() => {
+    const savedScore = Number(localStorage.getItem("fitbite_energy_level"));
+    return Number.isInteger(savedScore) && savedScore >= 1 && savedScore <= 5
+      ? savedScore
+      : 4;
+  });
+  const [activityRecommendation, setActivityRecommendation] = useState(null);
+  const [activityRecommendationError, setActivityRecommendationError] = useState("");
+  const [activityRecommendationLoading, setActivityRecommendationLoading] = useState(true);
+  const [activityRecommendationRetry, setActivityRecommendationRetry] = useState(0);
 
   // Sinkronisasi Target Cairan & Berat Badan Terkini (FIT-48)
   const [baseWater, setBaseWater] = useState(() => Number(localStorage.getItem("fitbite_target_cairan_ml")) || 2240);
@@ -218,6 +228,63 @@ export const DashboardHariIni = () => {
     };
   }, [calorieTargetRetry]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setActivityRecommendationLoading(true);
+    setActivityRecommendationError("");
+
+    const loadActivityRecommendation = async () => {
+      try {
+        const response = await fetch(
+          `http://localhost:8000/api/activities/recommendations?skor_energi=${energyScore}`,
+          { signal: controller.signal },
+        );
+        const body = await response.json();
+        if (!response.ok) {
+          throw new Error(
+            typeof body?.detail === "string"
+              ? body.detail
+              : "Tidak dapat memuat saran latihan hari ini.",
+          );
+        }
+
+        const activity = body?.data?.aktivitas?.[0];
+        if (
+          body?.status !== "success" ||
+          !activity ||
+          typeof activity.nama_aktivitas !== "string" ||
+          !Number.isFinite(Number(activity.nilai_met))
+        ) {
+          throw new Error("Respons saran latihan dari backend tidak valid.");
+        }
+
+        if (active) {
+          setActivityRecommendation({
+            ...activity,
+            kategori_disarankan: body.data.kategori_disarankan,
+          });
+        }
+      } catch (error) {
+        if (active && error.name !== "AbortError") {
+          setActivityRecommendationError(
+            error instanceof Error
+              ? error.message
+              : "Tidak dapat memuat saran latihan hari ini.",
+          );
+        }
+      } finally {
+        if (active) setActivityRecommendationLoading(false);
+      }
+    };
+
+    loadActivityRecommendation();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [energyScore, activityRecommendationRetry]);
+
   const waterTarget = baseWater + 400; // Target dasar + 400 ml bonus olahraga
   const waterPercent = Math.min(100, (water / waterTarget) * 100);
   const remainingWater = Math.max(0, waterTarget - water);
@@ -240,6 +307,10 @@ export const DashboardHariIni = () => {
     if (savedLvl) {
       const labels = { "1": "sangat lelah", "2": "lelah", "3": "cukup", "4": "berenergi", "5": "sangat segar" };
       setEnergyInfo(`${savedLvl}/5 • ${labels[savedLvl] || "berenergi"}`);
+      const savedScore = Number(savedLvl);
+      if (Number.isInteger(savedScore) && savedScore >= 1 && savedScore <= 5) {
+        setEnergyScore(savedScore);
+      }
     }
 
     // Sinkronisasi riwayat minum dari backend API
@@ -254,6 +325,17 @@ export const DashboardHariIni = () => {
         // Backend offline: tetap gunakan data lokal
       });
   }, []);
+
+  const openSuggestedActivity = (targetId) => {
+    if (!activityRecommendation) return;
+
+    const params = new URLSearchParams({
+      aktivitas: activityRecommendation.nama_aktivitas,
+      durasi: "20",
+      met: String(activityRecommendation.nilai_met),
+    });
+    navigate(`/aktivitas-hidrasi?${params.toString()}#${targetId}`);
+  };
 
   // Menambah asupan air dan menyinkronkannya ke backend & localStorage
   const handleAddWater = async (amount) => {
@@ -766,52 +848,86 @@ export const DashboardHariIni = () => {
                     Saran Latihan Hari Ini
                   </h2>
                   <p className="mt-0.5 text-xs leading-[18px] text-[#728078]">
-                    Aktivitas ringan untuk menjaga tubuh tetap bergerak.
+                    Disesuaikan dengan skor energi {energyScore}/5 hari ini.
                   </p>
                 </div>
               </div>
               <span className="w-fit rounded-full bg-white/80 px-3 py-1 text-[10px] font-semibold text-[#167653]">
-                Opsional, sesuaikan kondisi tubuh
+                {activityRecommendation
+                  ? `Kategori ${activityRecommendation.kategori_disarankan}`
+                  : "Opsional, sesuaikan kondisi tubuh"}
               </span>
             </div>
 
-            <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#d8e5d7] bg-white p-4 sm:flex-row sm:items-center">
-              <div>
-                <h3 className="text-sm font-bold text-[#203d32]">Jalan santai</h3>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#728078]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Clock size={14} className="text-[#167653]" />
-                    20 menit
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Flame size={14} className="text-[#167653]" />
-                    ±78 kkal
-                  </span>
+            {activityRecommendationLoading ? (
+              <p role="status" className="rounded-xl bg-white p-4 text-xs text-[#728078]">
+                Memuat saran latihan dari katalog aktivitas...
+              </p>
+            ) : activityRecommendationError ? (
+              <div
+                role="alert"
+                className="flex flex-col justify-between gap-3 rounded-xl border border-[#f1d0c8] bg-white p-4 text-xs text-[#9b493f] sm:flex-row sm:items-center"
+              >
+                <span>{activityRecommendationError}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivityRecommendationRetry((attempt) => attempt + 1)
+                  }
+                  className="font-semibold underline underline-offset-2"
+                >
+                  Coba lagi
+                </button>
+              </div>
+            ) : activityRecommendation ? (
+              <div className="flex flex-col justify-between gap-4 rounded-xl border border-[#d8e5d7] bg-white p-4 sm:flex-row sm:items-center">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-[#203d32]">
+                    {activityRecommendation.nama_aktivitas}
+                  </h3>
+                  <p className="mt-1 text-[11px] leading-[17px] text-[#728078]">
+                    {activityRecommendation.deskripsi}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#728078]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Clock size={14} className="text-[#167653]" />
+                      20 menit
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Flame size={14} className="text-[#167653]" />
+                      ±
+                      {Math.round(
+                        (activityRecommendation.nilai_met *
+                          3.5 *
+                          (Number(userWeight) || 64) *
+                          20) /
+                          200,
+                      )}{" "}
+                      kkal
+                    </span>
+                    <span>{activityRecommendation.nilai_met} MET</span>
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openSuggestedActivity("saran-latihan")}
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] bg-[#167653] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#126244]"
+                  >
+                    <Play size={15} />
+                    Lakukan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openSuggestedActivity("catat-aktivitas")}
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] border border-[#e1e7df] bg-white px-4 py-2 text-xs font-semibold text-[#167653] transition hover:bg-[#f5f8f3]"
+                  >
+                    <Plus size={15} />
+                    Catat
+                  </button>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate("/aktivitas-hidrasi?aktivitas=Jalan%20kaki&durasi=20#saran-latihan")
-                  }
-                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] bg-[#167653] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#126244]"
-                >
-                  <Play size={15} />
-                  Lakukan
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate("/aktivitas-hidrasi?aktivitas=Jalan%20kaki&durasi=20#catat-aktivitas")
-                  }
-                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] border border-[#e1e7df] bg-white px-4 py-2 text-xs font-semibold text-[#167653] transition hover:bg-[#f5f8f3]"
-                >
-                  <Plus size={15} />
-                  Catat
-                </button>
-              </div>
-            </div>
+            ) : null}
           </Card>
 
           {/* Recommendations */}

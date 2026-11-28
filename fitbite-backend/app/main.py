@@ -39,6 +39,7 @@ from app.services.calorie_calculator import (
     hitungTDEEDinamis,
 )
 from app.services.calorie_target_schema import ensure_calorie_target_schema
+from app.services.activity_catalog_schema import ensure_activity_catalog_schema
 from app.services.web_push import (
     ensure_push_subscription_column,
     start_push_scheduler,
@@ -104,6 +105,7 @@ async def evening_evaluation_scheduler_loop():
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     ensure_calorie_target_schema(engine)
+    ensure_activity_catalog_schema(engine)
     ensure_push_subscription_column()
     start_push_scheduler()
     scheduler_task = asyncio.create_task(evening_evaluation_scheduler_loop())
