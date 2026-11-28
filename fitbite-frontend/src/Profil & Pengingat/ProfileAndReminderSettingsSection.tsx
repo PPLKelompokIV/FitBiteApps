@@ -28,6 +28,7 @@ import {
   getAuthUserInitials,
   getAuthUserName,
 } from "../utils/auth";
+import { subscribeBrowserPush } from "../utils/webPush";
 import {
   calculateCalorieTargets,
   sampleCalorieProfile,
@@ -231,9 +232,13 @@ const Card = ({
 export const ProfileAndReminderSettingsSection = () => {
   const navigate = useNavigate();
   const authUser = getAuthUser();
+  const activeUserId = (
+    authUser as { id_user?: number | string } | null
+  )?.id_user;
   const userInitials = getAuthUserInitials(authUser);
   const bellDropdownRef = useRef<HTMLDivElement | null>(null);
   const triggeredRemindersRef = useRef<Set<string>>(new Set());
+  const reminderCheckInFlightRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const [personalization, setPersonalization] = useState(true);
@@ -242,7 +247,12 @@ export const ProfileAndReminderSettingsSection = () => {
   const [enabledReminders, setEnabledReminders] = useState<boolean[]>(
     defaultReminders.map(() => true)
   );
+  const [remindersLoaded, setRemindersLoaded] = useState(false);
   const [browserPermission, setBrowserPermission] = useState(false);
+  const [browserPermissionStatus, setBrowserPermissionStatus] = useState<
+    NotificationPermission | "unsupported"
+  >("default");
+  const [pushLoading, setPushLoading] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -273,9 +283,19 @@ export const ProfileAndReminderSettingsSection = () => {
           "Gagal memutar file /notification.mp3, pastikan file sudah ada di folder public/:",
           err
         );
+        showToastMsg(
+          "Suara tidak dapat diputar",
+          "Coba aktifkan suara browser dan gunakan tombol Tes suara.",
+          "error"
+        );
       });
     } catch (err) {
       console.warn("Audio notifikasi tidak dapat diputar:", err);
+      showToastMsg(
+        "Suara tidak dapat diputar",
+        "Coba aktifkan suara browser dan gunakan tombol Tes suara.",
+        "error"
+      );
     }
   };
 
@@ -312,12 +332,28 @@ export const ProfileAndReminderSettingsSection = () => {
     }, 3500);
   };
 
-  // 1. Cek izin notifikasi browser secara otomatis saat halaman dibuka
+  // 1. FIT-173: Cek izin notifikasi browser & sinkronkan Service Worker + Web Push otomatis
   useEffect(() => {
-    if ("Notification" in window) {
-      setBrowserPermission(Notification.permission === "granted");
+    if (!("Notification" in window)) {
+      setBrowserPermissionStatus("unsupported");
+      return;
     }
-  }, []);
+
+    const permission = Notification.permission;
+    setBrowserPermissionStatus(permission);
+    setBrowserPermission(permission === "granted");
+
+    if (permission === "granted") {
+      subscribeBrowserPush(activeUserId, authUser?.email)
+        .then((res) => {
+          setBrowserPermissionStatus(res.permission);
+          setBrowserPermission(res.ok);
+        })
+        .catch((err) =>
+          console.warn("Sinkronisasi Service Worker Web Push dilewati:", err)
+        );
+    }
+  }, [activeUserId, authUser?.email]);
 
   // Tutup dropdown lonceng saat klik di luar area dropdown
   useEffect(() => {
@@ -365,6 +401,8 @@ export const ProfileAndReminderSettingsSection = () => {
         }
       } catch (err) {
         console.error("Gagal memuat jadwal dari database:", err);
+      } finally {
+        setRemindersLoaded(true);
       }
     };
 
@@ -392,23 +430,42 @@ export const ProfileAndReminderSettingsSection = () => {
     fetchNotifications(true);
   }, []);
 
-  // 4. Scheduler Real-Time dengan proteksi anti-duplikat & pemutar soundtrack notifikasi
+  // 4. Scheduler Real-Time saat tab terbuka dengan proteksi anti-duplikat & soundtrack
   useEffect(() => {
+    if (!remindersLoaded) return;
+
     const checkReminderSchedule = async () => {
-      const now = new Date();
-      const currentHH = String(now.getHours()).padStart(2, "0");
-      const currentMM = String(now.getMinutes()).padStart(2, "0");
-      const currentTimeStr = `${currentHH}:${currentMM}`;
-      const dateStamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      if (reminderCheckInFlightRef.current) return;
+      reminderCheckInFlightRef.current = true;
 
-      for (let i = 0; i < remindersList.length; i++) {
-        if (!enabledReminders[i]) continue;
+      try {
+        const now = new Date();
+        const currentHH = String(now.getHours()).padStart(2, "0");
+        const currentMM = String(now.getMinutes()).padStart(2, "0");
+        const currentTimeStr = `${currentHH}:${currentMM}`;
+        const dateStamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        const lastCheckKey = `fitbite_reminder_last_check_${dateStamp}`;
+        const previousCheckTime = Number(localStorage.getItem(lastCheckKey)) || 0;
+        let requestFailed = false;
 
-        const item = remindersList[i];
-        const normalizedSchedule = item.time.trim().replace(".", ":");
+        for (let i = 0; i < remindersList.length; i++) {
+          if (!enabledReminders[i]) continue;
 
-        if (normalizedSchedule === currentTimeStr) {
-          const triggerKey = `${item.key}-${currentTimeStr}-${dateStamp}`;
+          const item = remindersList[i];
+          const normalizedSchedule = item.time.trim().replace(".", ":");
+          const scheduleMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(normalizedSchedule);
+          if (!scheduleMatch) continue;
+
+          const scheduledAt = new Date(now);
+          scheduledAt.setHours(Number(scheduleMatch[1]), Number(scheduleMatch[2]), 0, 0);
+          const isDue =
+            now.getTime() >= scheduledAt.getTime() &&
+            (currentTimeStr === normalizedSchedule ||
+              (previousCheckTime > 0 &&
+                previousCheckTime < scheduledAt.getTime()));
+          if (!isDue) continue;
+
+          const triggerKey = `${item.key}-${normalizedSchedule}-${dateStamp}`;
           const storageKey = `fitbite_triggered_${triggerKey}`;
 
           if (
@@ -419,7 +476,6 @@ export const ProfileAndReminderSettingsSection = () => {
           }
 
           triggeredRemindersRef.current.add(triggerKey);
-          localStorage.setItem(storageKey, "true");
 
           try {
             const response = await fetch(
@@ -434,30 +490,78 @@ export const ProfileAndReminderSettingsSection = () => {
                 }),
               }
             );
-
-            if (response.ok) {
-              const resData = await response.json();
-              if (Array.isArray(resData.data)) {
-                setNotifications(resData.data);
-              }
-              playNotificationSound();
-              showToastMsg(
-                `Pengingat: ${item.title}`,
-                `Sudah pukul ${item.time} WIB. Cek ikon lonceng untuk mencatat logmu!`,
-                "success"
-              );
+            if (!response.ok) {
+              throw new Error(`Server mengembalikan ${response.status}`);
             }
+
+            const resData = await response.json();
+            if (Array.isArray(resData.data)) {
+              setNotifications(resData.data);
+            }
+            localStorage.setItem(storageKey, "true");
+
+            if (
+              "Notification" in window &&
+              Notification.permission === "granted"
+            ) {
+              try {
+                const browserNotification = new Notification(
+                  `Pengingat: ${item.title}`,
+                  {
+                    body: `Sudah pukul ${normalizedSchedule.replace(":", ".")} WIB. ${item.description}`,
+                    tag: triggerKey,
+                    requireInteraction: true,
+                    silent:
+                      document.visibilityState === "visible" ||
+                      !soundEnabledRef.current,
+                  }
+                );
+                browserNotification.onclick = () => {
+                  window.focus();
+                  browserNotification.close();
+                };
+              } catch (error) {
+                console.error("Gagal menampilkan notifikasi browser:", error);
+              }
+            }
+
+            playNotificationSound();
+            showToastMsg(
+              `Pengingat: ${item.title}`,
+              `Sudah pukul ${item.time} WIB. Cek ikon lonceng untuk mencatat logmu!`,
+              "success"
+            );
           } catch (err) {
+            triggeredRemindersRef.current.delete(triggerKey);
+            requestFailed = true;
             console.error("Gagal memicu notifikasi jadwal:", err);
           }
         }
+
+        if (!requestFailed) {
+          localStorage.setItem(lastCheckKey, String(now.getTime()));
+        }
+      } catch (error) {
+        console.error("Gagal memeriksa jadwal pengingat:", error);
+      } finally {
+        reminderCheckInFlightRef.current = false;
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void checkReminderSchedule();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     checkReminderSchedule();
     const intervalId = setInterval(checkReminderSchedule, 3000);
-    return () => clearInterval(intervalId);
-  }, [remindersList, enabledReminders]);
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [remindersList, enabledReminders, remindersLoaded]);
 
   // FIT-55 & FIT-56: Tandai 1 notifikasi sudah dibaca (PATCH) & arahkan (redirect) ke halaman log terkait
   const handleNotificationClick = async (item: NotificationItem) => {
@@ -581,7 +685,7 @@ export const ProfileAndReminderSettingsSection = () => {
       const payloadJadwal = remindersList.map((item, index) => ({
         jenis_pengingat: item.key,
         waktu_jadwal: item.time,
-        saluran: "in_app",
+        saluran: browserPermission ? "web_push" : "in_app",
         status_aktif: enabledReminders[index],
       }));
 
@@ -626,13 +730,119 @@ export const ProfileAndReminderSettingsSection = () => {
     }
   };
 
-  const enableNotifications = () => {
-    if ("Notification" in window) {
-      Notification.requestPermission().then((permission) => {
-        setBrowserPermission(permission === "granted");
+  // FIT-173: Registrasi Service Worker (/sw.js) & permintaan izin Web Push API
+  const enableNotifications = async () => {
+    if (!("Notification" in window)) {
+      setBrowserPermissionStatus("unsupported");
+      setBrowserPermission(false);
+      showToastMsg(
+        "Notifikasi tidak didukung",
+        "Browser ini tidak mendukung Web Push Notification.",
+        "error"
+      );
+      return;
+    }
+
+    if (Notification.permission === "denied") {
+      setBrowserPermissionStatus("denied");
+      setBrowserPermission(false);
+      showToastMsg(
+        "Izin notifikasi diblokir",
+        "Buka izin situs di sebelah alamat browser, ubah Notifikasi menjadi Izinkan, lalu muat ulang halaman.",
+        "error"
+      );
+      return;
+    }
+
+    setPushLoading(true);
+    try {
+      const result = await subscribeBrowserPush(activeUserId, authUser?.email);
+      setBrowserPermissionStatus(result.permission);
+      setBrowserPermission(result.ok);
+
+      if (result.ok) {
+        showToastMsg("Web Push Aktif", result.message, "success");
+      } else {
+        showToastMsg("Izin notifikasi belum aktif", result.message, "error");
+      }
+    } catch (error) {
+      console.error("Gagal mengaktifkan Service Worker / Web Push:", error);
+      setBrowserPermissionStatus(Notification.permission);
+      setBrowserPermission(false);
+      showToastMsg(
+        "Gagal mengaktifkan Web Push",
+        error instanceof Error
+          ? error.message
+          : "Pastikan backend FastAPI menyala dan kunci VAPID sudah diatur di .env.",
+        "error"
+      );
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  // FIT-173 & FIT-174: Uji kirim Web Push VAPID dari server (dengan fallback notifikasi lokal)
+  const testDesktopNotification = async () => {
+    if (!("Notification" in window)) {
+      showToastMsg(
+        "Notifikasi tidak didukung",
+        "Browser ini tidak mendukung notifikasi desktop.",
+        "error"
+      );
+      return;
+    }
+
+    if (Notification.permission !== "granted") {
+      await enableNotifications();
+      return;
+    }
+
+    try {
+      await subscribeBrowserPush(activeUserId, authUser?.email);
+      const targetUserId = encodeURIComponent(String(activeUserId ?? 1));
+      const res = await fetch(
+        `http://127.0.0.1:8000/api/push/test/${targetUserId}`,
+        { method: "POST" }
+      );
+
+      if (res.ok) {
+        playNotificationSound(true);
+        showToastMsg(
+          "Tes Web Push terkirim",
+          "Notifikasi dikirim dari server FastAPI melalui Service Worker (VAPID).",
+          "success"
+        );
+        return;
+      }
+    } catch (err) {
+      console.warn(
+        "Tes Web Push via server gagal, beralih ke notifikasi desktop lokal:",
+        err
+      );
+    }
+
+    try {
+      const browserNotification = new Notification("Tes notifikasi FitBite", {
+        body: "Jika terlihat, notifikasi desktop FitBite sudah berfungsi.",
+        requireInteraction: true,
       });
-    } else {
-      setBrowserPermission(true);
+      playNotificationSound(true);
+      browserNotification.onclick = () => {
+        window.focus();
+        browserNotification.close();
+      };
+      showToastMsg(
+        "Tes notifikasi dikirim",
+        "Jika popup tidak muncul, periksa pengaturan notifikasi browser dan Windows.",
+        "success"
+      );
+    } catch (error) {
+      console.error("Gagal menampilkan notifikasi uji:", error);
+      showToastMsg(
+        "Notifikasi desktop gagal",
+        "Browser mengizinkan notifikasi, tetapi tidak dapat menampilkannya.",
+        "error"
+      );
     }
   };
 
@@ -1112,9 +1322,9 @@ export const ProfileAndReminderSettingsSection = () => {
               </Card>
             </div>
 
-            {/* Kolom Kanan: Pengingat & Notifikasi (PBI-11 / FIT-49 & PBI-12 / FIT-53) */}
+            {/* Kolom Kanan: Pengingat & Notifikasi (PBI-11, PBI-12, PBI-23) */}
             <div className="flex min-w-0 flex-1 flex-col gap-5">
-              {/* Kartu 4: Pengingat yang mendukungmu (FIT-49) */}
+              {/* Kartu 4: Pengingat yang mendukungmu (FIT-49 & FIT-172) */}
               <Card
                 title="Pengingat yang mendukungmu"
                 subtitle="Waktu Indonesia Barat (WIB) • Atur sesuai rutinitasmu."
@@ -1171,27 +1381,43 @@ export const ProfileAndReminderSettingsSection = () => {
                         <BellOff className="h-4 w-4 shrink-0 text-[#a86c24] mt-0.5" />
                         <div>
                           <p className="text-xs font-semibold text-[#945d1b]">
-                            Notifikasi browser belum diizinkan
+                            {browserPermissionStatus === "denied"
+                              ? "Notifikasi diblokir oleh browser"
+                              : browserPermissionStatus === "unsupported"
+                                ? "Browser tidak mendukung Web Push"
+                                : "Notifikasi browser belum diizinkan"}
                           </p>
                           <p className="text-[11px] text-[#a86c24]">
-                            Pengingat dalam aplikasi tetap aktif.
+                            {browserPermissionStatus === "denied"
+                              ? "Izin harus diubah manual dari pengaturan situs browser; sementara ini pengingat tetap masuk ke In-App Notification."
+                              : "Aktifkan Service Worker & Web Push agar pengingat terjadwal tetap muncul meski tab FitBite ditutup."}
                           </p>
                         </div>
                       </div>
                       <button
                         type="button"
+                        disabled={pushLoading}
                         onClick={enableNotifications}
-                        className="min-h-[36px] shrink-0 rounded-[8px] border border-[#e1e7df] bg-white px-4 text-xs font-semibold text-[#167653] hover:bg-[#f8faf7] transition-colors"
+                        className="min-h-[36px] shrink-0 rounded-[8px] border border-[#e1e7df] bg-white px-4 text-xs font-semibold text-[#167653] hover:bg-[#f8faf7] disabled:opacity-60 transition-colors cursor-pointer"
                       >
-                        Aktifkan
+                        {pushLoading ? "Mengaktifkan..." : "Aktifkan"}
                       </button>
                     </div>
                     <p className="text-[10px] leading-[14.5px] text-[#a86c24]">
-                      Izin mengikuti pengaturan browser. Saat ditolak, buka
-                      daftar notifikasi di bawah atau ikon lonceng untuk melihat
-                      pengingat.
+                      {browserPermissionStatus === "denied"
+                        ? "Chrome/Edge: klik ikon pengaturan di kiri alamat situs > Izin situs > Notifikasi > Izinkan, lalu muat ulang FitBite."
+                        : "Izin mengikuti pengaturan browser. Saat diizinkan, Service Worker & Web Push akan mengirimkan pengingat meski tab ditutup; jika ditolak, pengingat otomatis beralih ke In-App Notification."}
                     </p>
                   </div>
+                )}
+                {browserPermission && (
+                  <button
+                    type="button"
+                    onClick={testDesktopNotification}
+                    className="mt-1 min-h-[36px] self-start rounded-[8px] border border-[#dce7dc] bg-white px-3 text-xs font-semibold text-[#167653] hover:bg-[#f8faf7] transition-colors cursor-pointer"
+                  >
+                    Tes Web Push &amp; notifikasi desktop
+                  </button>
                 )}
               </Card>
 

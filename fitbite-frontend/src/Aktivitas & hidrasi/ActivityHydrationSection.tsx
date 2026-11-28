@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useLocation } from "react-router-dom";
 import { getAuthUserInitials } from "../utils/auth";
 import {
   ChevronRight,
@@ -48,6 +49,61 @@ const sortActivityHistory = (activities: SavedActivity[]) =>
       first.id_activity_log - second.id_activity_log
   );
 
+const isSavedActivity = (value: unknown): value is SavedActivity => {
+  if (typeof value !== "object" || value === null) return false;
+
+  return (
+    "id_activity_log" in value &&
+    typeof value.id_activity_log === "number" &&
+    "tanggal" in value &&
+    typeof value.tanggal === "string" &&
+    "nama_aktivitas" in value &&
+    typeof value.nama_aktivitas === "string" &&
+    "durasi_menit" in value &&
+    typeof value.durasi_menit === "number" &&
+    "waktu_mulai" in value &&
+    typeof value.waktu_mulai === "string" &&
+    "met" in value &&
+    typeof value.met === "number" &&
+    "kalori_terbakar" in value &&
+    typeof value.kalori_terbakar === "number"
+  );
+};
+
+const getApiErrorMessage = (body: unknown, fallback: string) => {
+  if (typeof body !== "object" || body === null || !("detail" in body)) {
+    return fallback;
+  }
+
+  const { detail } = body;
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail)) return fallback;
+
+  const messages = detail
+    .map((item) => {
+      if (typeof item !== "object" || item === null) {
+        return typeof item === "string" ? item : "";
+      }
+
+      const message =
+        "msg" in item && typeof item.msg === "string" ? item.msg : "";
+      const location =
+        "loc" in item && Array.isArray(item.loc)
+          ? item.loc
+              .filter(
+                (part): part is string | number =>
+                  typeof part === "string" || typeof part === "number"
+              )
+              .join(".")
+          : "";
+
+      return message ? (location ? `${location}: ${message}` : message) : "";
+    })
+    .filter(Boolean);
+
+  return messages.length > 0 ? messages.join("; ") : fallback;
+};
+
 const activityOptions: Activity[] = [
   { name: "Jalan kaki", met: "3,5 MET", icon: Footprints },
   { name: "Lari", met: "7,0 MOV", icon: Footprints }, // Atau gunakan icon lari jika ada
@@ -73,6 +129,7 @@ const suggestions = [
 ];
 
 export const ActivityAndHydrationSection = (): ReactElement => {
+  const location = useLocation();
   const userInitials = getAuthUserInitials();
   const API_BASE = "http://127.0.0.1:8000/api/water-logs";
   const ACTIVITY_API_BASE = "http://127.0.0.1:8000/api/activity-logs";
@@ -81,6 +138,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   const MAX_SEKALI_MINUM_ML = 2000;
 
   const [selectedActivity, setSelectedActivity] = useState("Jalan kaki");
+  const [recommendedActivity, setRecommendedActivity] = useState<Activity | null>(null);
   const [duration, setDuration] = useState("20");
   const [startTime, setStartTime] = useState("19:00");
   const [customAmount, setCustomAmount] = useState("200");
@@ -89,6 +147,54 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   const [activityError, setActivityError] = useState("");
   const [isSavingActivity, setIsSavingActivity] = useState(false);
   const [waterError, setWaterError] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const requestedActivity = params.get("aktivitas");
+    const requestedDuration = Number(params.get("durasi"));
+    const requestedMet = Number(params.get("met"));
+    const matchingActivity = activityOptions.find(
+      (activity) => activity.name === requestedActivity
+    );
+
+    if (matchingActivity) {
+      setSelectedActivity(matchingActivity.name);
+      setRecommendedActivity(null);
+      setSaved(false);
+      setActivityError("");
+    } else if (
+      requestedActivity &&
+      Number.isFinite(requestedMet) &&
+      requestedMet > 0 &&
+      requestedMet <= 30
+    ) {
+      setSelectedActivity(requestedActivity);
+      setRecommendedActivity({
+        name: requestedActivity,
+        met: `${requestedMet.toLocaleString("id-ID")} MET`,
+        icon: Footprints,
+      });
+      setSaved(false);
+      setActivityError("");
+    }
+    if (
+      Number.isInteger(requestedDuration) &&
+      requestedDuration > 0 &&
+      requestedDuration <= 360
+    ) {
+      setDuration(String(requestedDuration));
+      setSaved(false);
+      setActivityError("");
+    }
+
+    const targetId = location.hash.slice(1);
+    if (targetId === "saran-latihan" || targetId === "catat-aktivitas") {
+      document.getElementById(targetId)?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }
+  }, [location.hash, location.search]);
 
   // Inisialisasi history dari localStorage atau initialDrinks
   const [history, setHistory] = useState<Drink[]>(() => {
@@ -334,11 +440,22 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     handleDeleteDrink(history.length - 1);
   };
 
+  const selectableActivities = recommendedActivity
+    ? [
+        recommendedActivity,
+        ...activityOptions.filter(
+          (activity) => activity.name !== recommendedActivity.name
+        ),
+      ]
+    : activityOptions;
+
   const selected = useMemo(
     () =>
-      activityOptions.find((activity) => activity.name === selectedActivity) ??
+      (recommendedActivity?.name === selectedActivity
+        ? recommendedActivity
+        : activityOptions.find((activity) => activity.name === selectedActivity)) ??
       activityOptions[0],
-    [selectedActivity]
+    [recommendedActivity, selectedActivity]
   );
 
   const selectedMet = Number.parseFloat(selected.met.replace(",", "."));
@@ -428,10 +545,17 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       });
       const body = await response.json();
       if (!response.ok) {
-        throw new Error(body?.detail || "Gagal menyimpan aktivitas.");
+        throw new Error(
+          getApiErrorMessage(body, "Gagal menyimpan aktivitas.")
+        );
       }
+      const activity: unknown = body?.data;
+      if (!isSavedActivity(activity)) {
+        throw new Error("Respons server saat menyimpan aktivitas tidak valid.");
+      }
+
       setActivityHistory((current) =>
-        sortActivityHistory([...current, body.data])
+        sortActivityHistory([...current, activity])
       );
       setSaved(true);
 
@@ -707,13 +831,13 @@ export const ActivityAndHydrationSection = (): ReactElement => {
             </section>
 
             {/* Catat Aktivitas Baru */}
-            <section className="rounded-[18px] border border-[#e1e7df] bg-white p-6 shadow-sm">
+            <section id="catat-aktivitas" className="rounded-[18px] border border-[#e1e7df] bg-white p-6 shadow-sm">
               <h2 className="text-lg font-bold text-[#124b39]">Catat aktivitas baru</h2>
               <p className="mt-1 text-xs text-[#728078]">
                 Pilih aktivitas dan durasi; kalori diperkirakan otomatis.
               </p>
               <div className="mt-[18px] grid grid-cols-3 gap-2.5">
-                {activityOptions.map((activity) => {
+                {selectableActivities.map((activity) => {
                   const ActivityIcon = activity.icon;
                   const isSelected = selectedActivity === activity.name;
                   return (
@@ -722,6 +846,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                       key={activity.name}
                       onClick={() => {
                         setSelectedActivity(activity.name);
+                        setRecommendedActivity(null);
                         setSaved(false);
                         setActivityError("");
                       }}
@@ -812,7 +937,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
             </section>
 
             {/* Rekomendasi Sesuai Energi */}
-            <section>
+            <section id="saran-latihan">
               <h2 className="mb-3.5 text-lg font-bold text-[#124b39]">Sesuai energi 4/5 hari ini</h2>
               <div className="grid grid-cols-2 gap-4">
                 {suggestions.map((suggestion) => {
@@ -821,11 +946,12 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                     <button
                       type="button"
                       key={suggestion.name}
-                      onClick={() =>
+                      onClick={() => {
+                        setRecommendedActivity(null);
                         setSelectedActivity(
                           suggestion.name.replace(" santai", "").replace(" pemulihan", "")
-                        )
-                      }
+                        );
+                      }}
                       className="rounded-2xl bg-[#eaf3e9] p-5 text-left border border-transparent hover:border-[#167653]/30 transition-all"
                     >
                       <SuggIcon className="h-[26px] w-[26px] text-[#167653]" />
