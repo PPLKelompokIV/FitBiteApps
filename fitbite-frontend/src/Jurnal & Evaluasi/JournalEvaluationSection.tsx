@@ -16,10 +16,14 @@ import {
   Sprout,
   X,
 } from "lucide-react";
-import { getAuthUser, getAuthUserInitials, getAuthUserName } from "../utils/auth";
+import {
+  getAuthUser,
+  getAuthUserInitials,
+  getAuthUserName,
+  getNumericUserId,
+} from "../utils/auth";
 
 const API_BASE = "http://127.0.0.1:8000";
-const USER_ID = 1;
 
 const EMPTY_LOG_BANNER_TEXT =
   "Data hari ini belum lengkap. Silakan catat konsumsi makanan dan aktivitas Anda untuk evaluasi akurat";
@@ -197,6 +201,7 @@ const readJson = async <T,>(response: Response, fallback: string): Promise<T> =>
 
 export const JournalEvaluationSection = () => {
   const authUser = getAuthUser();
+  const USER_ID = getNumericUserId(authUser);
   const userInitials = getAuthUserInitials(authUser);
   const today = localDateString(new Date());
   const [selectedDate, setSelectedDate] = useState(today);
@@ -295,7 +300,7 @@ export const JournalEvaluationSection = () => {
     return () => {
       active = false;
     };
-  }, [calendarReload, monthNumber, monthYear]);
+  }, [USER_ID, calendarReload, monthNumber, monthYear]);
 
   useEffect(() => {
     let active = true;
@@ -324,7 +329,6 @@ export const JournalEvaluationSection = () => {
             evaluationResponse,
             "Gagal memuat laporan evaluasi."
           );
-          // Jika status dari backend adalah "empty" (belum ada record di DB), set null agar tidak crash
           if (result.status !== "empty" && result.data?.id_evaluation) {
             nextEvaluation = result.data;
           }
@@ -368,7 +372,7 @@ export const JournalEvaluationSection = () => {
     return () => {
       active = false;
     };
-  }, [calendarReload, selectedDate]);
+  }, [USER_ID, calendarReload, selectedDate]);
 
   useEffect(() => {
     if (selectedDate !== today) return;
@@ -377,6 +381,18 @@ export const JournalEvaluationSection = () => {
     }, 60_000);
     return () => window.clearInterval(refresh);
   }, [selectedDate, today]);
+
+  useEffect(() => {
+    const refreshJournal = () => {
+      setCalendarReload((current) => current + 1);
+    };
+    window.addEventListener("fitbite-dashboard-refresh", refreshJournal);
+    window.addEventListener("focus", refreshJournal);
+    return () => {
+      window.removeEventListener("fitbite-dashboard-refresh", refreshJournal);
+      window.removeEventListener("focus", refreshJournal);
+    };
+  }, []);
 
   const handleTriggerEvaluation = async () => {
     setIsTriggering(true);
@@ -393,11 +409,7 @@ export const JournalEvaluationSection = () => {
       >(response, "Gagal membuat evaluasi.");
 
       setEvaluation(result.data);
-      const isKosong =
-        Boolean(result.data?.is_log_kosong) ||
-        (foodLogs.length === 0 &&
-          activityLogs.length === 0 &&
-          waterLogs.length === 0);
+      const isKosong = Boolean(result.data?.is_log_kosong);
 
       const messageText = isKosong
         ? EMPTY_LOG_BANNER_TEXT
@@ -779,8 +791,8 @@ export const JournalEvaluationSection = () => {
                       : "Catatan harian"}
                   </h4>
                   <p className="text-[11px] text-[#728078]">
-                    {foodLogs.length} makanan • {activityLogs.length} aktivitas
-                    • {waterLogs.length} catatan air
+                    {foodLogs.length} makanan • {activityLogs.length} aktivitas •{" "}
+                    {waterLogs.length} catatan air
                   </p>
                 </div>
               </div>

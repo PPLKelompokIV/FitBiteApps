@@ -1,7 +1,11 @@
 import { useState, useEffect, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
-import { getAuthUserInitials } from "../utils/auth";
+import {
+  getAuthUser,
+  getAuthUserInitials,
+  getNumericUserId,
+} from "../utils/auth";
 import fotoHidangan from "../assets/foto-hidangan.png";
 import fotoHidangan2 from "../assets/foto-hidangan-2.png";
 import fotoHidangan3 from "../assets/foto-hidangan-3.png";
@@ -1146,7 +1150,6 @@ function AddFoodPanel({
     setCatalogError("");
 
     const params: Record<string, string | number> = {
-      id_user: 1,
       limit: 50,
     };
     if (debouncedQuery) {
@@ -1190,7 +1193,10 @@ function AddFoodPanel({
         );
         setSelectedCatalog((prev) => {
           if (mapped.length === 0) return null;
-          if (prev && mapped.some((item) => item.id_catalog === prev.id_catalog)) {
+          if (
+            prev &&
+            mapped.some((item) => item.id_catalog === prev.id_catalog)
+          ) {
             return prev;
           }
           return mapped[0];
@@ -1455,219 +1461,224 @@ function AddFoodPanel({
           onSelect={setActiveMeal}
           testIdPrefix="slot-tab"
         />
-        {activeTab === "Rekomendasi Menu" && (() => {
-          const slotInfo = computeSlotQuotaInfo(
-            activeMeal,
-            mealsList,
-            dailyTargetCal,
-            apiMenusBySlot
-          );
-          return (
-            <div
-              data-testid="panel-rekomendasi-menu"
-              className="flex w-full flex-col items-start gap-3.5"
-            >
-              {/* Ringkasan 4 Waktu Makan & Sisa Kuota Slot */}
-              <div className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#dcebb2] bg-[#eaf3e9] p-4 text-[#203d32]">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs text-[#167653]">
-                    <Sparkles className="h-4 w-4 shrink-0 text-[#167653]" />
-                    <strong className={boldClass}>
-                      Rekomendasi {slotInfo.meta.displayLabel}
-                    </strong>
-                  </div>
-                  <span
-                    className={`rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] text-[#167653] ${semiboldClass}`}
-                  >
-                    Alokasi {Math.round(slotInfo.meta.share * 100)}% •{" "}
-                    {slotInfo.meta.timeRange}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 rounded-[9px] bg-white/85 p-2.5 text-center">
-                  <div className="flex flex-col">
-                    <span className="text-[10px] text-[#728078]">
-                      Kuota Slot
-                    </span>
-                    <strong className={`text-xs text-[#203d32] ${boldClass}`}>
-                      {slotInfo.allocatedCal} kkal
-                    </strong>
-                  </div>
-                  <div className="flex flex-col border-x border-[#e1e7df]">
-                    <span className="text-[10px] text-[#728078]">
-                      Terpakai
-                    </span>
-                    <strong className={`text-xs text-[#203d32] ${boldClass}`}>
-                      {slotInfo.consumedCal} kkal
-                    </strong>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[10px] text-[#728078]">
-                      Sisa Kuota
-                    </span>
-                    <strong
-                      data-testid="sisa-kuota-slot-tab"
-                      className={`text-xs text-[#167653] ${boldClass}`}
-                    >
-                      {slotInfo.remainingCal} kkal
-                    </strong>
-                  </div>
-                </div>
-
-                <p className={`text-[11px] leading-[16px] text-[#5c6b62] ${textClass}`}>
-                  Target makro slot tersisa:{" "}
-                  <strong className={semiboldClass}>
-                    Protein {slotInfo.remainingProt} g
-                  </strong>{" "}
-                  ·{" "}
-                  <strong className={semiboldClass}>
-                    Karbo {slotInfo.remainingCarb} g
-                  </strong>{" "}
-                  ·{" "}
-                  <strong className={semiboldClass}>
-                    Lemak {slotInfo.remainingFat} g
-                  </strong>
-                </p>
-              </div>
-
-              {/* Pilihan Cepat 4 Waktu Makan */}
+        {activeTab === "Rekomendasi Menu" &&
+          (() => {
+            const slotInfo = computeSlotQuotaInfo(
+              activeMeal,
+              mealsList,
+              dailyTargetCal,
+              apiMenusBySlot
+            );
+            return (
               <div
-                role="group"
-                aria-label="Pilihan 4 waktu makan rekomendasi"
-                className="grid w-full grid-cols-2 sm:grid-cols-4 gap-2"
+                data-testid="panel-rekomendasi-menu"
+                className="flex w-full flex-col items-start gap-3.5"
               >
-                {MEAL_SLOTS_META.map((slotMeta) => {
-                  const info = computeSlotQuotaInfo(
-                    slotMeta.slotKey,
-                    mealsList,
-                    dailyTargetCal,
-                    apiMenusBySlot
-                  );
-                  const isSelectedSlot = activeMeal === slotMeta.slotKey;
-                  return (
-                    <button
-                      key={slotMeta.slotKey}
-                      type="button"
-                      data-testid={`pilihan-waktu-${slotMeta.shortLabel
-                        .toLowerCase()
-                        .replace(/\s+/g, "-")}`}
-                      aria-pressed={isSelectedSlot}
-                      onClick={() => setActiveMeal(slotMeta.slotKey)}
-                      className={`flex flex-col items-start gap-0.5 rounded-[10px] border p-2.5 text-left transition-colors cursor-pointer ${
-                        isSelectedSlot
-                          ? "border-[#167653] bg-[#eaf3e9]"
-                          : "border-[#e1e7df] bg-[#f8faf6] hover:bg-[#eaf3e9]/60"
-                      }`}
+                {/* Ringkasan 4 Waktu Makan & Sisa Kuota Slot */}
+                <div className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#dcebb2] bg-[#eaf3e9] p-4 text-[#203d32]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs text-[#167653]">
+                      <Sparkles className="h-4 w-4 shrink-0 text-[#167653]" />
+                      <strong className={boldClass}>
+                        Rekomendasi {slotInfo.meta.displayLabel}
+                      </strong>
+                    </div>
+                    <span
+                      className={`rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] text-[#167653] ${semiboldClass}`}
                     >
-                      <span
-                        className={`text-[11px] leading-4 ${
+                      Alokasi {Math.round(slotInfo.meta.share * 100)}% •{" "}
+                      {slotInfo.meta.timeRange}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-[9px] bg-white/85 p-2.5 text-center">
+                    <div className="flex flex-col">
+                      <span className="text-[10px] text-[#728078]">
+                        Kuota Slot
+                      </span>
+                      <strong className={`text-xs text-[#203d32] ${boldClass}`}>
+                        {slotInfo.allocatedCal} kkal
+                      </strong>
+                    </div>
+                    <div className="flex flex-col border-x border-[#e1e7df]">
+                      <span className="text-[10px] text-[#728078]">
+                        Terpakai
+                      </span>
+                      <strong className={`text-xs text-[#203d32] ${boldClass}`}>
+                        {slotInfo.consumedCal} kkal
+                      </strong>
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-[10px] text-[#728078]">
+                        Sisa Kuota
+                      </span>
+                      <strong
+                        data-testid="sisa-kuota-slot-tab"
+                        className={`text-xs text-[#167653] ${boldClass}`}
+                      >
+                        {slotInfo.remainingCal} kkal
+                      </strong>
+                    </div>
+                  </div>
+
+                  <p
+                    className={`text-[11px] leading-[16px] text-[#5c6b62] ${textClass}`}
+                  >
+                    Target makro slot tersisa:{" "}
+                    <strong className={semiboldClass}>
+                      Protein {slotInfo.remainingProt} g
+                    </strong>{" "}
+                    ·{" "}
+                    <strong className={semiboldClass}>
+                      Karbo {slotInfo.remainingCarb} g
+                    </strong>{" "}
+                    ·{" "}
+                    <strong className={semiboldClass}>
+                      Lemak {slotInfo.remainingFat} g
+                    </strong>
+                  </p>
+                </div>
+
+                {/* Pilihan Cepat 4 Waktu Makan */}
+                <div
+                  role="group"
+                  aria-label="Pilihan 4 waktu makan rekomendasi"
+                  className="grid w-full grid-cols-2 sm:grid-cols-4 gap-2"
+                >
+                  {MEAL_SLOTS_META.map((slotMeta) => {
+                    const info = computeSlotQuotaInfo(
+                      slotMeta.slotKey,
+                      mealsList,
+                      dailyTargetCal,
+                      apiMenusBySlot
+                    );
+                    const isSelectedSlot = activeMeal === slotMeta.slotKey;
+                    return (
+                      <button
+                        key={slotMeta.slotKey}
+                        type="button"
+                        data-testid={`pilihan-waktu-${slotMeta.shortLabel
+                          .toLowerCase()
+                          .replace(/\s+/g, "-")}`}
+                        aria-pressed={isSelectedSlot}
+                        onClick={() => setActiveMeal(slotMeta.slotKey)}
+                        className={`flex flex-col items-start gap-0.5 rounded-[10px] border p-2.5 text-left transition-colors cursor-pointer ${
                           isSelectedSlot
-                            ? `${boldClass} text-[#167653]`
-                            : `${semiboldClass} text-[#203d32]`
+                            ? "border-[#167653] bg-[#eaf3e9]"
+                            : "border-[#e1e7df] bg-[#f8faf6] hover:bg-[#eaf3e9]/60"
                         }`}
                       >
-                        {slotMeta.shortLabel}
-                      </span>
-                      <span className="text-[10px] text-[#728078]">
-                        Sisa {info.remainingCal} kkal
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Daftar Kartu Saran Menu */}
-              <div
-                data-testid="daftar-kartu-saran-menu-tab"
-                className="flex w-full flex-col gap-2.5"
-              >
-                {slotInfo.menus.map((menu) => (
-                  <article
-                    key={`${activeMeal}-${menu.title}`}
-                    data-testid="kartu-saran-menu-tab"
-                    className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#e1e7df] bg-[#f8faf6] p-3 transition-shadow hover:shadow-xs"
-                  >
-                    <div className="flex items-start gap-3">
-                      <img
-                        src={menu.image}
-                        alt={menu.title}
-                        className="h-16 w-16 shrink-0 rounded-[9px] object-cover"
-                      />
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] ${
-                              menu.fitsQuota
-                                ? "bg-[#eaf3e9] text-[#167653]"
-                                : "bg-[#fbf2e2] text-[#a86c24]"
-                            } ${semiboldClass}`}
-                          >
-                            {menu.fitsQuota
-                              ? "Pas dengan sisa kuota"
-                              : "Opsi porsi ringan"}
-                          </span>
-                          <span
-                            className={`text-xs text-[#167653] ${boldClass}`}
-                          >
-                            {menu.cal} kkal
-                          </span>
-                        </div>
-                        <h4
-                          className={`text-[13px] leading-[19px] text-[#203d32] ${boldClass}`}
+                        <span
+                          className={`text-[11px] leading-4 ${
+                            isSelectedSlot
+                              ? `${boldClass} text-[#167653]`
+                              : `${semiboldClass} text-[#203d32]`
+                          }`}
                         >
-                          {menu.title}
-                        </h4>
-                        <p className={`text-[11px] text-[#728078] ${textClass}`}>
-                          {menu.servingLabel} ({menu.gram} g) • {menu.tag}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-[#5c6b62]">
-                          <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
-                            Protein {String(menu.prot).replace(".", ",")} g
-                          </span>
-                          <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
-                            Karbo {String(menu.carb).replace(".", ",")} g
-                          </span>
-                          <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
-                            Lemak {String(menu.fat).replace(".", ",")} g
-                          </span>
+                          {slotMeta.shortLabel}
+                        </span>
+                        <span className="text-[10px] text-[#728078]">
+                          Sisa {info.remainingCal} kkal
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Daftar Kartu Saran Menu */}
+                <div
+                  data-testid="daftar-kartu-saran-menu-tab"
+                  className="flex w-full flex-col gap-2.5"
+                >
+                  {slotInfo.menus.map((menu) => (
+                    <article
+                      key={`${activeMeal}-${menu.title}`}
+                      data-testid="kartu-saran-menu-tab"
+                      className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#e1e7df] bg-[#f8faf6] p-3 transition-shadow hover:shadow-xs"
+                    >
+                      <div className="flex items-start gap-3">
+                        <img
+                          src={menu.image}
+                          alt={menu.title}
+                          className="h-16 w-16 shrink-0 rounded-[9px] object-cover"
+                        />
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] ${
+                                menu.fitsQuota
+                                  ? "bg-[#eaf3e9] text-[#167653]"
+                                  : "bg-[#fbf2e2] text-[#a86c24]"
+                              } ${semiboldClass}`}
+                            >
+                              {menu.fitsQuota
+                                ? "Pas dengan sisa kuota"
+                                : "Opsi porsi ringan"}
+                            </span>
+                            <span
+                              className={`text-xs text-[#167653] ${boldClass}`}
+                            >
+                              {menu.cal} kkal
+                            </span>
+                          </div>
+                          <h4
+                            className={`text-[13px] leading-[19px] text-[#203d32] ${boldClass}`}
+                          >
+                            {menu.title}
+                          </h4>
+                          <p
+                            className={`text-[11px] text-[#728078] ${textClass}`}
+                          >
+                            {menu.servingLabel} ({menu.gram} g) • {menu.tag}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-[#5c6b62]">
+                            <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                              Protein {String(menu.prot).replace(".", ",")} g
+                            </span>
+                            <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                              Karbo {String(menu.carb).replace(".", ",")} g
+                            </span>
+                            <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                              Lemak {String(menu.fat).replace(".", ",")} g
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={savingLoading}
-                      onClick={async () => {
-                        setNotice("");
-                        const ok = await onSubmitFoodLog({
-                          slotName: activeMeal,
-                          method: "katalog",
-                          id_catalog: menu.id_catalog,
-                          name: menu.title,
-                          portionMultiplier: 1,
-                          baseGram: menu.gram,
-                          calPer100g: menu.cal,
-                          protPer100g: menu.prot,
-                          carbPer100g: menu.carb,
-                          fatPer100g: menu.fat,
-                          customDetail: `${menu.servingLabel} • ${menu.gram} g`,
-                        });
-                        if (ok) {
-                          setNotice(
-                            `✓ ${menu.title} (${menu.cal} kkal) berhasil dicatat ke ${activeMeal}!`
-                          );
-                        }
-                      }}
-                      className={`flex min-h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[#167653] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 cursor-pointer ${semiboldClass}`}
-                    >
-                      <Plus className="h-3.5 w-3.5 shrink-0" />
-                      <span>Pilih &amp; catat ke {activeMeal}</span>
-                    </button>
-                  </article>
-                ))}
+                      <button
+                        type="button"
+                        disabled={savingLoading}
+                        onClick={async () => {
+                          setNotice("");
+                          const ok = await onSubmitFoodLog({
+                            slotName: activeMeal,
+                            method: "katalog",
+                            id_catalog: menu.id_catalog,
+                            name: menu.title,
+                            portionMultiplier: 1,
+                            baseGram: menu.gram,
+                            calPer100g: menu.cal,
+                            protPer100g: menu.prot,
+                            carbPer100g: menu.carb,
+                            fatPer100g: menu.fat,
+                            customDetail: `${menu.servingLabel} • ${menu.gram} g`,
+                          });
+                          if (ok) {
+                            setNotice(
+                              `✓ ${menu.title} (${menu.cal} kkal) berhasil dicatat ke ${activeMeal}!`
+                            );
+                          }
+                        }}
+                        className={`flex min-h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[#167653] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 cursor-pointer ${semiboldClass}`}
+                      >
+                        <Plus className="h-3.5 w-3.5 shrink-0" />
+                        <span>Pilih &amp; catat ke {activeMeal}</span>
+                      </button>
+                    </article>
+                  ))}
+                </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })()}
         {activeTab === "Katalog" && (
           <>
             {/* FIT-103: Search bar (debounce 300 ms) + dropdown filter kalori */}
@@ -1817,7 +1828,9 @@ function AddFoodPanel({
                     Makanan tidak ditemukan di katalog
                     {debouncedQuery ? ` untuk "${debouncedQuery}"` : ""}.
                   </p>
-                  <p className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}>
+                  <p
+                    className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
+                  >
                     Coba ubah kata kunci atau filter kalori, atau catat makanan
                     langsung menggunakan Quick Add.
                   </p>
@@ -2037,8 +2050,9 @@ function AddFoodPanel({
               <span>Smart Food Recognition (Gemini Vision AI)</span>
             </div>
             <p className={`text-xs text-[#728078] leading-relaxed ${textClass}`}>
-              Ambil foto piring makanmu atau unggah gambar untuk dideteksi porsi,
-              kalori, dan makronutrisinya secara otomatis dalam hitungan detik.
+              Ambil foto piring makanmu atau unggah gambar untuk dideteksi
+              porsi, kalori, dan makronutrisinya secara otomatis dalam hitungan
+              detik.
             </p>
             <button
               type="button"
@@ -2046,7 +2060,7 @@ function AddFoodPanel({
               className={`inline-flex items-center gap-2 rounded-lg bg-[#167653] px-4 py-2.5 text-xs text-white transition-colors hover:bg-[#125f43] ${semiboldClass}`}
             >
               <Camera className="h-4 w-4" />
-              <span>Buka Foto AI & Analisis Piring</span>
+              <span>Buka Foto AI &amp; Analisis Piring</span>
             </button>
           </div>
         )}
@@ -2058,14 +2072,18 @@ function AddFoodPanel({
                 <ScanBarcode className="h-4 w-4 text-[#167653]" />
                 <span>Pindai Barcode Kemasan</span>
               </div>
-              <p className={`text-xs text-[#728078] leading-relaxed ${textClass}`}>
-                Arahkan kamera ke barcode produk makanan atau masukkan kode produk
-                secara manual.
+              <p
+                className={`text-xs text-[#728078] leading-relaxed ${textClass}`}
+              >
+                Arahkan kamera ke barcode produk makanan atau masukkan kode
+                produk secara manual.
               </p>
               <div className="flex w-full items-center justify-center rounded-[10px] border-2 border-dashed border-[#167653]/40 bg-white/70 px-4 py-6 text-center">
-                <p className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}>
-                  Posisikan barcode tegak lurus di dalam kotak pemindai dan pastikan
-                  cahaya cukup.
+                <p
+                  className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
+                >
+                  Posisikan barcode tegak lurus di dalam kotak pemindai dan
+                  pastikan cahaya cukup.
                 </p>
               </div>
               <button
@@ -2075,11 +2093,17 @@ function AddFoodPanel({
                 className={`inline-flex items-center gap-2 rounded-lg bg-[#167653] px-4 py-2.5 text-xs text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 ${semiboldClass}`}
               >
                 <Camera className="h-4 w-4" />
-                <span>{isScanningCamera ? "Membuka kamera..." : "Mulai Pindai Kamera"}</span>
+                <span>
+                  {isScanningCamera
+                    ? "Membuka kamera..."
+                    : "Mulai Pindai Kamera"}
+                </span>
               </button>
-              <p className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}>
-                Kamera tidak dapat diakses atau izin kamera ditolak? Masukkan kode
-                barcode secara manual di bawah ini.
+              <p
+                className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
+              >
+                Kamera tidak dapat diakses atau izin kamera ditolak? Masukkan
+                kode barcode secara manual di bawah ini.
               </p>
               {cameraNotice && (
                 <p
@@ -2162,8 +2186,8 @@ function AddFoodPanel({
                   Produk tidak ditemukan di database.
                 </p>
                 <p className={`text-[11px] text-[#728078] ${textClass}`}>
-                  Coba periksa kembali kode barcode, atau catat produk ini secara
-                  manual.
+                  Coba periksa kembali kode barcode, atau catat produk ini
+                  secara manual.
                 </p>
                 <button
                   type="button"
@@ -2318,7 +2342,9 @@ function AddFoodPanel({
 }
 
 export const FoodJournalWorkspaceSection = (): ReactElement => {
-  const userInitials = getAuthUserInitials();
+  const authUser = getAuthUser();
+  const numericUserId = getNumericUserId(authUser);
+  const userInitials = getAuthUserInitials(authUser);
   const [recommendationMeal, setRecommendationMeal] = useState("Makan siang");
   const [savingLoading, setSavingLoading] = useState(false);
   const [isDateMenuOpen, setIsDateMenuOpen] = useState(false);
@@ -2450,7 +2476,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     const thumbImages = [fotoHidangan, fotoHidangan2, fotoHidangan3];
     axios
       .get(
-        `http://127.0.0.1:8000/api/menu-recommendations?id_user=1&tanggal=${selectedDate}&slot_makan=Makan%20siang`
+        `http://127.0.0.1:8000/api/menu-recommendations?id_user=${numericUserId}&tanggal=${selectedDate}&slot_makan=Makan%20siang`
       )
       .then((res) => {
         const data = res.data?.data;
@@ -2474,7 +2500,8 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
                     title: String(it.nama_makanan),
                     category: String(it.kategori),
                     servingLabel: String(
-                      it.ukuran_sajian || `${Math.round(Number(it.berat_gram) || 100)} g`
+                      it.ukuran_sajian ||
+                        `${Math.round(Number(it.berat_gram) || 100)} g`
                     ),
                     gram: Math.round(Number(it.berat_gram) || 100),
                     cal: Math.round(Number(it.kalori) || 0),
@@ -2494,7 +2521,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       .catch(() => {
         // Fallback aman ke data lokal bila server tidak aktif
       });
-  }, [selectedDate, mealsList]);
+  }, [numericUserId, selectedDate, mealsList]);
 
   useEffect(() => {
     localStorage.setItem("fitbite_journal_active_date", selectedDate);
@@ -2503,7 +2530,9 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     updateSummaryFromMeals(initialForDate);
 
     axios
-      .get(`http://127.0.0.1:8000/api/food-logs/1?tanggal=${selectedDate}`)
+      .get(
+        `http://127.0.0.1:8000/api/food-logs/${numericUserId}?tanggal=${selectedDate}`
+      )
       .then((res) => {
         const dbLogs = res.data?.data;
         if (Array.isArray(dbLogs)) {
@@ -2547,7 +2576,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           "error"
         );
       });
-  }, [selectedDate]);
+  }, [numericUserId, selectedDate]);
 
   const handleUpdateMealSlot = (updatedSlot: Meal) => {
     const newMeals = mealsList.map((m) =>
@@ -2555,12 +2584,16 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     );
     setMealsList(newMeals);
     updateSummaryFromMeals(newMeals);
+    window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
   };
 
   const handleDeleteFromServer = (id_food_log?: number) => {
     if (!id_food_log) return;
     axios
       .delete(`http://127.0.0.1:8000/api/food-logs/${id_food_log}`)
+      .then(() => {
+        window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
+      })
       .catch((err) => console.warn("Gagal hapus log dari DB:", err));
   };
 
@@ -2580,7 +2613,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     setSavingLoading(true);
     try {
       const response = await axios.post("http://127.0.0.1:8000/api/food-logs", {
-        id_user: 1,
+        id_user: numericUserId,
         id_catalog:
           typeof payload.id_catalog === "number" ? payload.id_catalog : null,
         tanggal: selectedDate,
@@ -2635,6 +2668,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
 
       setMealsList(newMeals);
       updateSummaryFromMeals(newMeals);
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
 
       showToast(
         "Berhasil Dicatat ke Jurnal",
@@ -2685,10 +2719,14 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         </div>
 
         <div className="flex flex-col pr-3">
-          <strong className={`text-xs leading-[18px] text-[#203d32] ${boldClass}`}>
+          <strong
+            className={`text-xs leading-[18px] text-[#203d32] ${boldClass}`}
+          >
             {toast.title}
           </strong>
-          <span className={`text-[11px] leading-[16px] text-[#5c6b62] ${textClass}`}>
+          <span
+            className={`text-[11px] leading-[16px] text-[#5c6b62] ${textClass}`}
+          >
             {toast.message}
           </span>
         </div>
