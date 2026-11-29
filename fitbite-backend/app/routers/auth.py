@@ -10,7 +10,12 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-import psycopg2
+
+from app.services.health_profile_store import (
+    is_health_profile_complete,
+    load_health_profile,
+)
+from app.services.postgres import get_pg_connection
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication & 4A Security (FIT-61)"])
 
@@ -64,26 +69,6 @@ FALLBACK_USERS = {
         "status_akun": "active",
     },
 }
-
-
-def get_pg_connection():
-    db_url = os.getenv("DATABASE_URL")
-    if db_url:
-        try:
-            return psycopg2.connect(db_url, connect_timeout=3)
-        except Exception:
-            pass
-    try:
-        return psycopg2.connect(
-            host=os.getenv("DB_HOST", "localhost"),
-            port=os.getenv("DB_PORT", "5432"),
-            dbname=os.getenv("DB_NAME", "fitbite_db"),
-            user=os.getenv("DB_USER", "postgres"),
-            password=os.getenv("DB_PASSWORD", "102042400109"),
-            connect_timeout=3,
-        )
-    except Exception:
-        return None
 
 
 def create_access_token(user_data: dict, expires_in_minutes: int = 1440) -> str:
@@ -208,8 +193,9 @@ def register_user(payload: RegisterRequest):
         "status": "success",
         "message": "Pendaftaran akun berhasil. Selamat datang di FitBite!",
         "token": token,
-        "user": user_data,
-        "redirect_url": "/bodycheckpagi",
+        "user": {**user_data, "profile_complete": False},
+        "profile": None,
+        "redirect_url": "/profil-kesehatan",
         "audit": audit,
     }
 
@@ -273,7 +259,21 @@ def login_user(payload: LoginRequest):
             detail="Akun Anda dinonaktifkan oleh administrator"
         )
 
-    redirect_url = "/admin/pantau" if user_data["role"] == "admin" else "/bodycheckpagi"
+    if user_data["role"] == "admin":
+        profile = None
+        user_data["profile_complete"] = True
+        redirect_url = "/admin/pantau"
+    else:
+        profile = load_health_profile(
+            user_data["id_user"],
+            connection_factory=get_pg_connection,
+        )
+        user_data["profile_complete"] = is_health_profile_complete(profile)
+        redirect_url = (
+            "/bodycheckpagi"
+            if user_data["profile_complete"]
+            else "/profil-kesehatan"
+        )
 
     audit = {
         "session_id": str(uuid.uuid4()),
@@ -288,6 +288,7 @@ def login_user(payload: LoginRequest):
         "message": f"Selamat datang kembali, {user_data['nama']}!",
         "token": token,
         "user": user_data,
+        "profile": profile,
         "redirect_url": redirect_url,
         "audit": audit,
     }

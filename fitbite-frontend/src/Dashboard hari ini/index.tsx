@@ -35,6 +35,10 @@ import {
   getAuthUserInitials,
   getAuthUserName,
 } from "../utils/auth";
+import {
+  getCurrentBodyWeight,
+  getCurrentWaterTarget,
+} from "../utils/healthProfile";
 
 const initialMeals = [
   {
@@ -171,8 +175,10 @@ export const DashboardHariIni = () => {
   const [activityRecommendationRetry, setActivityRecommendationRetry] = useState(0);
 
   // Sinkronisasi Target Cairan & Berat Badan Terkini (FIT-48)
-  const [baseWater, setBaseWater] = useState(() => Number(localStorage.getItem("fitbite_target_cairan_ml")) || 2240);
-  const [userWeight, setUserWeight] = useState(() => localStorage.getItem("fitbite_berat_badan_kg") || "64");
+  const [baseWater, setBaseWater] = useState(() => getCurrentWaterTarget() || 0);
+  const [userWeight, setUserWeight] = useState(
+    () => getCurrentBodyWeight()?.toString() || "",
+  );
   const [sleepInfo, setSleepInfo] = useState(() => {
     const dur = localStorage.getItem("fitbite_sleep_duration") || "7,5";
     const qual = localStorage.getItem("fitbite_sleep_quality") || "nyenyak";

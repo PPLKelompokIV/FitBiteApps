@@ -14,7 +14,7 @@ import JurnalMakanan from './JurnalMakanan';
 import JurnalEvaluasi from './Jurnal & evaluasi/JurnalEvaluasiPage';
 import ProgresPage from './Progress';
 import HealthProfileSetup from './Profil pengaturan awal/HealthProfileSetup';
-import { isAuthenticated, isAdmin } from './utils/auth';
+import { getAuthUser, isAuthenticated, isAdmin } from './utils/auth';
 
 const ACCESS_DENIED_KEY = 'fitbite_access_denied_msg';
 
@@ -26,6 +26,8 @@ const ACCESS_DENIED_KEY = 'fitbite_access_denied_msg';
 function ProtectedRoute({ children, requiredRole }) {
   const isAuth = isAuthenticated();
   const userIsAdmin = isAdmin();
+  const user = getAuthUser();
+  const location = useLocation();
 
   // Jika belum login, alihkan ke halaman masuk
   if (!isAuth) {
@@ -39,6 +41,14 @@ function ProtectedRoute({ children, requiredRole }) {
       'Akses ditolak: Halaman khusus Administrator'
     );
     return <Navigate to="/bodycheckpagi" replace />;
+  }
+
+  if (
+    !userIsAdmin &&
+    user?.profile_complete !== true &&
+    location.pathname !== '/profil-kesehatan'
+  ) {
+    return <Navigate to="/profil-kesehatan" replace />;
   }
 
   return children;

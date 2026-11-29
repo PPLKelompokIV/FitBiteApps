@@ -14,6 +14,7 @@ export interface AuthUser {
   role: "user" | "admin";
   status_akun?: string;
   created_at?: string;
+  profile_complete?: boolean;
 }
 
 export interface AuthSessionAudit {
@@ -43,6 +44,15 @@ export const setAuthSession = (
   if (audit) {
     localStorage.setItem(AUTH_KEYS.AUDIT, JSON.stringify(audit));
   }
+};
+
+export const setAuthProfileComplete = (profileComplete: boolean): void => {
+  const user = getAuthUser();
+  if (!user) return;
+  localStorage.setItem(
+    AUTH_KEYS.USER,
+    JSON.stringify({ ...user, profile_complete: profileComplete }),
+  );
 };
 
 /**

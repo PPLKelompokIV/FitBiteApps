@@ -1,268 +1,679 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { getAuthUserName, logout } from '../utils/auth';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+import { useNavigate } from "react-router-dom";
+import identitasFitbite from "../assets/Identitas FitBite (1).png";
+import { getAuthUserName, logout, setAuthProfileComplete } from "../utils/auth";
+import {
+  getCurrentBodyWeight,
+  loadHealthProfile,
+  saveHealthProfile,
+  setCurrentBodyWeight,
+  type ActivityLevel,
+  type FitnessGoal,
+} from "../utils/healthProfile";
+
+type FormData = {
+  tanggalLahir: string;
+  jenisKelamin: "laki-laki" | "perempuan";
+  tinggiBadan: string;
+  beratAwal: string;
+  targetBerat: string;
+  aktivitas: ActivityLevel;
+  tujuan: FitnessGoal;
+  persetujuan: boolean;
+};
+
+const initialFormData: FormData = {
+  tanggalLahir: "",
+  jenisKelamin: "perempuan",
+  tinggiBadan: "",
+  beratAwal: "",
+  targetBerat: "",
+  aktivitas: "ringan",
+  tujuan: "lose",
+  persetujuan: false,
+};
+
+const activityOptions: { value: ActivityLevel; label: string }[] = [
+  { value: "sedentari", label: "Sedentari — banyak duduk, jarang olahraga" },
+  { value: "ringan", label: "Ringan — aktif 1–3 hari per minggu" },
+  { value: "sedang", label: "Sedang — aktif 3–5 hari per minggu" },
+  { value: "aktif", label: "Aktif — olahraga 6–7 hari per minggu" },
+  { value: "sangat_aktif", label: "Sangat aktif — aktivitas fisik intensif" },
+];
+
+const goalOptions: {
+  value: FitnessGoal;
+  title: string;
+  description: string;
+  icon: string;
+}[] = [
+  {
+    value: "lose",
+    title: "Turunkan berat badan",
+    description: "Defisit energi yang bertahap",
+    icon: "M13 7h8m0 0v8m0-8l-8 8-4-4-6 6",
+  },
+  {
+    value: "maintain",
+    title: "Pertahankan berat badan",
+    description: "Jaga pola yang seimbang",
+    icon: "M4 8h16M4 16h16",
+  },
+  {
+    value: "gain",
+    title: "Tambah massa otot",
+    description: "Dukung latihan dan pemulihan",
+    icon: "M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3",
+  },
+];
+
+const calculateAge = (dateOfBirth: string) => {
+  if (!dateOfBirth) return null;
+  const birthDate = new Date(`${dateOfBirth}T00:00:00`);
+  if (Number.isNaN(birthDate.getTime())) return null;
+  const today = new Date();
+  return (
+    today.getFullYear() -
+    birthDate.getFullYear() -
+    (today.getMonth() < birthDate.getMonth() ||
+    (today.getMonth() === birthDate.getMonth() &&
+      today.getDate() < birthDate.getDate())
+      ? 1
+      : 0)
+  );
+};
 
 const HealthProfileSetup = () => {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState({
-    tanggalLahir: '',
-    jenisKelamin: 'Perempuan',
-    tinggiBadan: '',
-    beratAwal: '',
-    targetBerat: '',
-    aktivitas: 'Ringan — banyak duduk, aktif 1-3 hari per minggu',
-    tujuan: 'Turunkan berat badan',
-    syaratKetentuan: false,
-  });
+  const [formData, setFormData] = useState<FormData>(initialFormData);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+  useEffect(() => {
+    let active = true;
+    loadHealthProfile()
+      .then((profile) => {
+        if (!active) return;
+        const currentWeight = getCurrentBodyWeight(profile);
+        setFormData({
+          tanggalLahir: profile.tanggal_lahir || "",
+          jenisKelamin: profile.jenis_kelamin || "perempuan",
+          tinggiBadan: profile.tinggi_badan_cm?.toString() || "",
+          beratAwal:
+            profile.berat_badan_awal_kg?.toString() ||
+            currentWeight?.toString() ||
+            "",
+          targetBerat: profile.target_berat_badan_kg?.toString() || "",
+          aktivitas: profile.tingkat_aktivitas || "ringan",
+          tujuan: profile.tujuan_kebugaran || "lose",
+          persetujuan: profile.persetujuan_personalisasi,
+        });
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setErrorMessage(
+            error instanceof Error
+              ? error.message
+              : "Gagal memuat profil kesehatan.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const age = useMemo(
+    () => calculateAge(formData.tanggalLahir),
+    [formData.tanggalLahir],
+  );
+  const bmi = useMemo(() => {
+    const height = Number(formData.tinggiBadan);
+    const weight = Number(formData.beratAwal);
+    if (!height || !weight || height <= 0 || weight <= 0) return null;
+    return Math.round((weight / (height / 100) ** 2) * 10) / 10;
+  }, [formData.beratAwal, formData.tinggiBadan]);
+  const bmiCategory =
+    bmi === null
+      ? ""
+      : bmi < 18.5
+        ? "Berat badan kurang"
+        : bmi < 25
+          ? "Rentang normal"
+          : bmi < 30
+            ? "Berat badan berlebih"
+            : "Obesitas";
+
+  const handleChange = (
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ) => {
+    const { name, value } = event.target;
+    setFormData((previous) => ({ ...previous, [name]: value }));
   };
 
-  const handleCheckbox = (e) => {
-    setFormData((prev) => ({ ...prev, syaratKetentuan: e.target.checked }));
-  };
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    if (!formData.persetujuan) {
+      setErrorMessage("Persetujuan penggunaan profil wajib diberikan.");
+      return;
+    }
 
-  const handleTujuanClick = (tujuan) => {
-    setFormData((prev) => ({ ...prev, tujuan }));
-  };
+    const height = Number(formData.tinggiBadan);
+    const initialWeight = Number(formData.beratAwal);
+    const targetWeight = Number(formData.targetBerat);
+    if (!age || age < 1 || age > 120) {
+      setErrorMessage("Masukkan tanggal lahir yang valid untuk usia 1–120 tahun.");
+      return;
+    }
+    if (
+      !Number.isFinite(height) ||
+      height < 50 ||
+      height > 300 ||
+      !Number.isFinite(initialWeight) ||
+      initialWeight < 20 ||
+      initialWeight > 500 ||
+      !Number.isFinite(targetWeight) ||
+      targetWeight < 20 ||
+      targetWeight > 500
+    ) {
+      setErrorMessage("Periksa kembali tinggi dan berat badan yang dimasukkan.");
+      return;
+    }
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    console.log('Data Profil Kesehatan:', formData);
-    // TODO: Kirim data ke API backend
+    setIsSaving(true);
+    try {
+      const savedProfile = await saveHealthProfile({
+        tanggal_lahir: formData.tanggalLahir,
+        jenis_kelamin: formData.jenisKelamin,
+        tinggi_badan_cm: height,
+        berat_badan_awal_kg: initialWeight,
+        target_berat_badan_kg: targetWeight,
+        tujuan_kebugaran: formData.tujuan,
+        tingkat_aktivitas: formData.aktivitas,
+        persetujuan_personalisasi: true,
+      });
+      setCurrentBodyWeight(initialWeight);
+      setAuthProfileComplete(savedProfile.profile_complete);
+      setSuccessMessage(
+        `Profil tersimpan. BMI ${savedProfile.bmi ?? bmi} (${savedProfile.bmi_category ?? bmiCategory}).`,
+      );
+      window.setTimeout(() => navigate("/bodycheckpagi"), 800);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Gagal menyimpan profil kesehatan. Silakan coba lagi.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-[#F9FAFB] flex flex-col font-sans">
-      
-      {/* HEADER (Full Width) */}
-      <header className="w-full bg-white flex items-center justify-between px-10 py-5 border-b border-gray-200 z-10 shrink-0">
-        <div className="flex items-center gap-2">
-          {/* Logo FitBite (Disamakan dengan gambar) */}
-          <div className="bg-[#1C734B] text-white w-9 h-9 rounded-[11px] flex items-center justify-center shrink-0">
-            <svg className="w-[22px] h-[22px] -ml-0.5 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path>
-              <path d="M2 22l7-7"></path>
-            </svg>
-          </div>
-          <span className="font-extrabold text-[26px] text-[#11422E] tracking-tight ml-1">FitBite</span>
-        </div>
-        
-        <div className="flex items-center gap-4 text-sm text-gray-500">
-          <span className="bg-gray-100 px-3 py-1 rounded-md text-xs font-medium text-gray-600">Data contoh • 5 Okt 2026</span>
-          <span className="text-gray-700">{getAuthUserName()}</span>
-          <span>•</span>
+    <div className="flex h-screen min-h-[620px] flex-col overflow-hidden bg-[#f9fafb] font-sans">
+      <header className="z-10 flex h-[60px] shrink-0 items-center justify-between border-b border-gray-200 bg-white px-5 sm:px-8">
+        <img
+          src={identitasFitbite}
+          alt="FitBite"
+          className="h-7 w-auto object-contain"
+        />
+
+        <div className="flex items-center gap-3 text-xs text-gray-500 sm:gap-5 sm:text-sm">
+          <span className="hidden text-gray-700 sm:inline">
+            {getAuthUserName()}
+          </span>
           <button
             type="button"
             onClick={() => logout(navigate)}
-            className="hover:text-red-500 transition-colors"
+            className="font-medium transition-colors hover:text-red-500"
           >
             Keluar
           </button>
         </div>
       </header>
 
-      {/* CONTENT WRAPPER */}
-      <div className="flex flex-1 overflow-hidden">
-        
-        {/* SIDEBAR KIRI */}
-        <aside className="w-[420px] bg-[#F8FAF9] p-12 border-r border-gray-200 flex flex-col justify-between overflow-y-auto shrink-0">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="hidden w-[260px] shrink-0 flex-col justify-between overflow-hidden border-r border-gray-200 bg-[#f8faf9] p-6 lg:flex xl:w-[280px] xl:p-7">
           <div>
-            <p className="text-[11px] font-bold text-[#18553E] tracking-widest uppercase mb-4">Kenali Dirimu</p>
-            <h1 className="text-4xl font-bold text-gray-900 leading-[1.2] mb-6">
-              Kebutuhanmu,<br />bukan angka<br />orang lain.
+            <p className="mb-2 text-[9px] font-bold uppercase tracking-widest text-[#18553e]">
+              Kenali dirimu
+            </p>
+            <h1 className="mb-3 text-[26px] font-semibold leading-[1.18] text-[#203d32] xl:text-[28px]">
+              Kebutuhanmu,
+              <br />
+              bukan angka
+              <br />
+              orang lain.
             </h1>
-            <p className="text-sm text-gray-500 mb-12 leading-relaxed">
-              Beberapa detail membantu kami<br />menyiapkan titik awal yang lebih personal.
+            <p className="mb-7 text-[12px] leading-[1.55] text-gray-500">
+              Beberapa detail membantu kami menyiapkan titik awal yang lebih
+              personal.
             </p>
 
-            {/* Stepper */}
-            <div className="relative border-l border-gray-200 ml-[11px] space-y-10">
-              {/* Step 1 */}
-              <div className="relative flex items-start gap-5 -ml-[12px]">
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#E8F3ED] text-[#18553E] mt-0.5">
-                   <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
-                </div>
+            <div className="relative ml-[10px] space-y-6 border-l border-gray-200">
+              <div className="relative -ml-[10px] flex items-start gap-3">
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#e8f3ed] text-[#18553e]">
+                  <svg
+                    className="h-3 w-3"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M5 13l4 4L19 7"
+                    />
+                  </svg>
+                </span>
                 <div>
-                  <p className="text-sm font-bold text-gray-900">Buat akun</p>
-                  <p className="text-xs text-gray-400 mt-1">Selesai</p>
+                  <p className="text-[11px] font-bold text-gray-900">Buat akun</p>
+                  <p className="mt-0.5 text-[9px] text-gray-400">Selesai</p>
                 </div>
               </div>
-              {/* Step 2 */}
-              <div className="relative flex items-start gap-5 -ml-[12px]">
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#18553E] text-white mt-0.5">
-                  <span className="text-xs font-bold">2</span>
-                </div>
+              <div className="relative -ml-[10px] flex items-start gap-3">
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#18553e] text-[10px] font-bold text-white">
+                  2
+                </span>
                 <div>
-                  <p className="text-sm font-bold text-gray-900">Profil kesehatan</p>
-                  <p className="text-xs text-gray-400 mt-1">Sedang diisi</p>
+                  <p className="text-[11px] font-bold text-gray-900">
+                    Profil kesehatan
+                  </p>
+                  <p className="mt-0.5 text-[9px] text-gray-400">Sedang diisi</p>
                 </div>
               </div>
-              {/* Step 3 */}
-              <div className="relative flex items-start gap-5 -ml-[12px]">
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F3F4F6] text-gray-400 mt-0.5">
-                  <span className="text-xs font-bold">3</span>
-                </div>
+              <div className="relative -ml-[10px] flex items-start gap-3">
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[10px] font-bold text-gray-400">
+                  3
+                </span>
                 <div>
-                  <p className="text-sm font-bold text-gray-500">Body Check pagi</p>
-                  <p className="text-xs text-gray-400 mt-1">Langkah berikutnya</p>
+                  <p className="text-[11px] font-bold text-gray-500">
+                    Body Check pagi
+                  </p>
+                  <p className="mt-0.5 text-[9px] text-gray-400">
+                    Langkah berikutnya
+                  </p>
                 </div>
               </div>
             </div>
 
-            {/* Info Box */}
-            <div className="mt-12 bg-[#E8F3ED] rounded-xl p-5 flex gap-3">
-               <svg className="w-5 h-5 text-[#18553E] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-               </svg>
-               <p className="text-[13px] text-[#18553E] font-medium leading-relaxed">
-                 Profil dan catatan kesehatan hanya dapat dilihat olehmu. Administrator tidak memiliki akses.
-               </p>
+            <div className="mt-7 flex gap-2.5 rounded-lg bg-[#e8f3ed] p-3">
+              <svg
+                className="h-4 w-4 shrink-0 text-[#18553e]"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
+                />
+              </svg>
+              <p className="text-[10px] font-medium leading-[1.45] text-[#18553e]">
+                Profil dan catatan kesehatan hanya dapat dilihat olehmu.
+              </p>
             </div>
           </div>
-          
-          <p className="text-xs text-gray-400 mt-8">Bisa diubah kapan saja melalui Profil & pengingat.</p>
+          <p className="mt-5 text-[10px] leading-[1.4] text-gray-400">
+            Bisa diubah kapan saja melalui Profil &amp; pengingat.
+          </p>
         </aside>
 
-        {/* AREA FORM KANAN */}
-        <main className="flex-1 bg-white p-12 overflow-y-auto">
-          <div className="max-w-[850px]">
-            
-            <div className="flex justify-between items-end mb-8">
-              <h2 className="text-2xl font-bold text-gray-900">Lengkapi profil kesehatan</h2>
-              <span className="bg-[#E8F3ED] text-[#18553E] text-[11px] font-bold px-3 py-1.5 rounded-full">Langkah 2 dari 3</span>
+        <main className="min-w-0 flex-1 overflow-y-auto bg-[#f8faf9] px-5 py-7 sm:px-8 lg:px-10 xl:px-12">
+          <div className="mx-auto max-w-[920px]">
+            <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#18553e] lg:hidden">
+                  Langkah 2 dari 3
+                </p>
+                <h2 className="text-2xl font-bold text-gray-900">
+                  Lengkapi profil kesehatan
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  Data ini membantu FitBite menghitung kebutuhan yang sesuai
+                  denganmu.
+                </p>
+              </div>
+              <span className="hidden rounded-full bg-[#e8f3ed] px-3 py-1.5 text-[11px] font-bold text-[#18553e] lg:inline-flex">
+                Langkah 2 dari 3
+              </span>
             </div>
 
-            <form onSubmit={handleSubmit}>
-              
-              {/* Section: Tentang Tubuhmu */}
-              <div className="border border-gray-200 rounded-[16px] p-8 mb-8 shadow-sm">
-                <h3 className="text-lg font-bold text-gray-900 mb-1">Tentang tubuhmu</h3>
-                <p className="text-sm text-gray-500 mb-6">Gunakan kondisi saat ini. Semua angka dapat diperbarui.</p>
-                
-                <div className="grid grid-cols-2 gap-6 mb-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-800 mb-2">Tanggal lahir</label>
-                    <input type="date" name="tanggalLahir" value={formData.tanggalLahir} onChange={handleChange} className="w-full border border-gray-200 rounded-lg p-3 text-sm focus:ring-1 focus:ring-[#18553E] focus:border-[#18553E] outline-none transition-all text-gray-700" />
-                    <p className="text-[11px] text-gray-400 mt-2">Usia saat ini: 28 tahun</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-800 mb-2">Jenis kelamin untuk perhitungan</label>
-                    <select name="jenisKelamin" value={formData.jenisKelamin} onChange={handleChange} className="w-full border border-gray-200 rounded-lg p-3 text-sm focus:ring-1 focus:ring-[#18553E] focus:border-[#18553E] outline-none transition-all bg-white text-gray-700">
-                      <option value="Perempuan">Perempuan</option>
-                      <option value="Laki-laki">Laki-laki</option>
-                    </select>
-                    <p className="text-[11px] text-gray-400 mt-2">Digunakan dalam rumus kebutuhan energi.</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-6 mb-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-800 mb-2">Tinggi badan</label>
-                    <div className="relative">
-                      <input type="number" name="tinggiBadan" value={formData.tinggiBadan} onChange={handleChange} className="w-full border border-gray-200 rounded-lg p-3 text-sm focus:ring-1 focus:ring-[#18553E] focus:border-[#18553E] outline-none transition-all text-gray-700" placeholder="160" />
-                      <span className="absolute right-4 top-3.5 text-sm text-gray-400">cm</span>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-800 mb-2">Berat awal / saat ini</label>
-                    <div className="relative">
-                      <input type="number" name="beratAwal" value={formData.beratAwal} onChange={handleChange} className="w-full border border-gray-200 rounded-lg p-3 text-sm focus:ring-1 focus:ring-[#18553E] focus:border-[#18553E] outline-none transition-all text-gray-700" placeholder="64,8" step="0.1" />
-                      <span className="absolute right-4 top-3.5 text-sm text-gray-400">kg</span>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-800 mb-2">Target berat badan</label>
-                    <div className="relative">
-                      <input type="number" name="targetBerat" value={formData.targetBerat} onChange={handleChange} className="w-full border border-gray-200 rounded-lg p-3 text-sm focus:ring-1 focus:ring-[#18553E] focus:border-[#18553E] outline-none transition-all text-gray-700" placeholder="60" step="0.1" />
-                      <span className="absolute right-4 top-3.5 text-sm text-gray-400">kg</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-gray-800 mb-2">Tingkat aktivitas rutin</label>
-                  <select name="aktivitas" value={formData.aktivitas} onChange={handleChange} className="w-full border border-gray-200 rounded-lg p-3 text-sm focus:ring-1 focus:ring-[#18553E] focus:border-[#18553E] outline-none transition-all bg-white text-gray-700">
-                    <option value="Ringan — banyak duduk, aktif 1-3 hari per minggu">Ringan — banyak duduk, aktif 1-3 hari per minggu</option>
-                    <option value="Sedang — aktif 3-5 hari per minggu">Sedang — aktif 3-5 hari per minggu</option>
-                    <option value="Tinggi — aktif olahraga tiap hari">Tinggi — aktif olahraga tiap hari</option>
-                  </select>
-                </div>
+            {errorMessage && (
+              <div
+                role="alert"
+                className="mb-5 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                <span>{errorMessage}</span>
+                {!isLoading && (
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="shrink-0 font-semibold underline"
+                  >
+                    Coba lagi
+                  </button>
+                )}
               </div>
+            )}
+            {successMessage && (
+              <p
+                role="status"
+                className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+              >
+                {successMessage}
+              </p>
+            )}
 
-              {/* Section: Tujuan Utama */}
-              <div className="border border-gray-200 rounded-[16px] p-8 mb-8 shadow-sm">
-                <h3 className="text-lg font-bold text-gray-900 mb-1">Apa tujuan utamamu?</h3>
-                <p className="text-sm text-gray-500 mb-6">Kami sesuaikan targetnya, kamu tentukan langkahnya.</p>
-                
-                <div className="grid grid-cols-3 gap-5">
-                  {[
-                    { id: 'Turunkan berat badan', desc: 'Defisit energi yang bertahap', icon: 'M13 7h8m0 0v8m0-8l-8 8-4-4-6 6' },
-                    { id: 'Pertahankan berat badan', desc: 'Jaga pola yang seimbang', icon: 'M4 8h16M4 16h16' },
-                    { id: 'Tambah massa otot', desc: 'Dukung latihan dan pemulihan', icon: 'M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3' }
-                  ].map((item) => (
-                    <div 
-                      key={item.id}
-                      onClick={() => handleTujuanClick(item.id)}
-                      className={`cursor-pointer border rounded-xl p-5 transition-all relative ${formData.tujuan === item.id ? 'border-[#18553E] bg-[#EEF5F1]' : 'border-gray-200 hover:border-gray-300'}`}
-                    >
-                       <svg className={`w-6 h-6 mb-8 ${formData.tujuan === item.id ? 'text-[#18553E]' : 'text-gray-400'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d={item.icon}></path></svg>
-                      
-                      {/* Radio indicator */}
-                      <div className={`absolute top-5 right-5 w-4 h-4 rounded-full border flex items-center justify-center ${formData.tujuan === item.id ? 'border-[#18553E]' : 'border-gray-300'}`}>
-                         {formData.tujuan === item.id && <div className="w-2 h-2 bg-[#18553E] rounded-full"></div>}
+            {isLoading ? (
+              <div
+                role="status"
+                className="rounded-2xl border border-gray-200 p-8 text-sm text-gray-500"
+              >
+                Memuat profil kesehatan…
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit}>
+                <section className="mb-6 rounded-2xl border border-gray-200 p-5 shadow-sm sm:p-7">
+                  <h3 className="text-lg font-bold text-gray-900">
+                    Tentang tubuhmu
+                  </h3>
+                  <p className="mb-6 mt-1 text-sm text-gray-500">
+                    Gunakan kondisi saat ini. Semua angka dapat diperbarui.
+                  </p>
+
+                  <div className="mb-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="tanggalLahir"
+                        className="mb-2 block text-sm font-semibold text-gray-800"
+                      >
+                        Tanggal lahir
+                      </label>
+                      <input
+                        id="tanggalLahir"
+                        name="tanggalLahir"
+                        type="date"
+                        required
+                        max={new Date().toISOString().slice(0, 10)}
+                        value={formData.tanggalLahir}
+                        onChange={handleChange}
+                        className="w-full rounded-lg border border-gray-200 p-3 text-sm text-gray-700 outline-none transition-all focus:border-[#18553e] focus:ring-1 focus:ring-[#18553e]"
+                      />
+                      <p className="mt-2 text-[11px] text-gray-400">
+                        Usia saat ini: {age && age > 0 ? `${age} tahun` : "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="jenisKelamin"
+                        className="mb-2 block text-sm font-semibold text-gray-800"
+                      >
+                        Jenis kelamin untuk perhitungan
+                      </label>
+                      <select
+                        id="jenisKelamin"
+                        name="jenisKelamin"
+                        value={formData.jenisKelamin}
+                        onChange={handleChange}
+                        className="w-full rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-700 outline-none transition-all focus:border-[#18553e] focus:ring-1 focus:ring-[#18553e]"
+                      >
+                        <option value="perempuan">Perempuan</option>
+                        <option value="laki-laki">Laki-laki</option>
+                      </select>
+                      <p className="mt-2 text-[11px] text-gray-400">
+                        Digunakan dalam rumus kebutuhan energi.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mb-5 grid grid-cols-1 gap-5 sm:grid-cols-3">
+                    {[
+                      {
+                        id: "tinggiBadan",
+                        label: "Tinggi badan",
+                        value: formData.tinggiBadan,
+                        unit: "cm",
+                        min: 50,
+                        max: 300,
+                        step: 0.1,
+                      },
+                      {
+                        id: "beratAwal",
+                        label: "Berat awal / saat ini",
+                        value: formData.beratAwal,
+                        unit: "kg",
+                        min: 20,
+                        max: 500,
+                        step: 0.1,
+                      },
+                      {
+                        id: "targetBerat",
+                        label: "Target berat badan",
+                        value: formData.targetBerat,
+                        unit: "kg",
+                        min: 20,
+                        max: 500,
+                        step: 0.1,
+                      },
+                    ].map((field) => (
+                      <div key={field.id}>
+                        <label
+                          htmlFor={field.id}
+                          className="mb-2 block text-sm font-semibold text-gray-800"
+                        >
+                          {field.label}
+                        </label>
+                        <div className="relative">
+                          <input
+                            id={field.id}
+                            name={field.id}
+                            type="number"
+                            required
+                            min={field.min}
+                            max={field.max}
+                            step={field.step}
+                            value={field.value}
+                            onChange={handleChange}
+                            className="w-full rounded-lg border border-gray-200 p-3 pr-12 text-sm text-gray-700 outline-none transition-all focus:border-[#18553e] focus:ring-1 focus:ring-[#18553e]"
+                          />
+                          <span className="absolute right-4 top-3.5 text-sm text-gray-400">
+                            {field.unit}
+                          </span>
+                        </div>
                       </div>
-
-                      <p className={`text-sm font-bold mb-1 ${formData.tujuan === item.id ? 'text-[#18553E]' : 'text-gray-700'}`}>{item.id}</p>
-                      <p className="text-[12px] text-gray-500">{item.desc}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Info Box */}
-              <div className="bg-[#EEF5F1] p-5 rounded-xl flex items-start gap-3 mb-8">
-                 <svg className="w-5 h-5 text-[#18553E] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
-                 <p className="text-[13px] text-[#18553E] font-medium leading-relaxed">
-                   Target awal dihitung dari BMR Mifflin-St Jeor dan tingkat aktivitas. Body Check membantu menyesuaikan estimasi kebutuhan harian, bukan menilai kondisi medis.
-                 </p>
-              </div>
-
-              {/* Submit Area */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3 cursor-pointer" onClick={() => handleCheckbox({ target: { checked: !formData.syaratKetentuan } })}>
-                  <div className={`w-5 h-5 rounded-[4px] border flex items-center justify-center ${formData.syaratKetentuan ? 'bg-[#18553E] border-[#18553E]' : 'border-gray-300'}`}>
-                    {formData.syaratKetentuan && <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>}
+                    ))}
                   </div>
-                  <label className="text-xs text-gray-500 cursor-pointer select-none">
-                    Saya setuju profil digunakan untuk personalisasi target.
-                  </label>
+
+                  <div>
+                    <label
+                      htmlFor="aktivitas"
+                      className="mb-2 block text-sm font-semibold text-gray-800"
+                    >
+                      Tingkat aktivitas rutin
+                    </label>
+                    <select
+                      id="aktivitas"
+                      name="aktivitas"
+                      value={formData.aktivitas}
+                      onChange={handleChange}
+                      className="w-full rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-700 outline-none transition-all focus:border-[#18553e] focus:ring-1 focus:ring-[#18553e]"
+                    >
+                      {activityOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {bmi !== null && (
+                    <div className="mt-5 flex items-center justify-between rounded-xl bg-[#f3f7f4] px-4 py-3">
+                      <div>
+                        <p className="text-xs font-medium text-gray-500">
+                          Perkiraan BMI
+                        </p>
+                        <p className="text-xs text-gray-500">{bmiCategory}</p>
+                      </div>
+                      <strong className="text-xl font-bold text-[#18553e]">
+                        {bmi.toFixed(1)}
+                      </strong>
+                    </div>
+                  )}
+                </section>
+
+                <section className="mb-6 rounded-2xl border border-gray-200 p-5 shadow-sm sm:p-7">
+                  <h3 className="text-lg font-bold text-gray-900">
+                    Apa tujuan utamamu?
+                  </h3>
+                  <p className="mb-6 mt-1 text-sm text-gray-500">
+                    Sasaran kalori disesuaikan dengan pilihanmu.
+                  </p>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    {goalOptions.map((goal) => (
+                      <button
+                        key={goal.value}
+                        type="button"
+                        aria-pressed={formData.tujuan === goal.value}
+                        onClick={() =>
+                          setFormData((previous) => ({
+                            ...previous,
+                            tujuan: goal.value,
+                          }))
+                        }
+                        className={`relative rounded-xl border p-4 text-left transition-all ${
+                          formData.tujuan === goal.value
+                            ? "border-[#18553e] bg-[#eef5f1]"
+                            : "border-gray-200 hover:border-gray-300"
+                        }`}
+                      >
+                        <svg
+                          className={`mb-5 h-6 w-6 ${
+                            formData.tujuan === goal.value
+                              ? "text-[#18553e]"
+                              : "text-gray-400"
+                          }`}
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            d={goal.icon}
+                          />
+                        </svg>
+                        <span
+                          className={`block text-sm font-bold ${
+                            formData.tujuan === goal.value
+                              ? "text-[#18553e]"
+                              : "text-gray-700"
+                          }`}
+                        >
+                          {goal.title}
+                        </span>
+                        <span className="mt-1 block text-xs text-gray-500">
+                          {goal.description}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                <div className="mb-6 flex items-start gap-3 rounded-xl bg-[#eef5f1] p-4">
+                  <svg
+                    className="mt-0.5 h-5 w-5 shrink-0 text-[#18553e]"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"
+                    />
+                  </svg>
+                  <p className="text-[13px] font-medium leading-relaxed text-[#18553e]">
+                    BMI dan target kalori adalah estimasi untuk membantu
+                    personalisasi, bukan diagnosis medis.
+                  </p>
                 </div>
 
-                <button 
-                  type="submit" 
-                  disabled={!formData.syaratKetentuan}
-                  className="bg-[#18553E] hover:bg-[#12422F] disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed text-white text-sm font-bold py-3.5 px-6 rounded-lg transition-colors flex items-center gap-2 shadow-sm"
-                >
-                  Simpan & lanjutkan
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
-                </button>
-              </div>
-              
-              <div className="mt-16 border-t border-gray-100 pt-8">
-                <p className="text-[11px] text-gray-400">FitBite mendukung kebiasaan sehat, bukan pengganti dokter atau ahli gizi.</p>
-              </div>
-
-            </form>
+                <div className="flex flex-col-reverse items-start justify-between gap-4 border-t border-gray-100 pt-5 sm:flex-row sm:items-center">
+                  <label className="flex cursor-pointer items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={formData.persetujuan}
+                      onChange={(event) =>
+                        setFormData((previous) => ({
+                          ...previous,
+                          persetujuan: event.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 h-4 w-4 rounded border-gray-300 text-[#18553e] focus:ring-[#18553e]"
+                    />
+                    <span className="text-xs leading-relaxed text-gray-500">
+                      Saya setuju profil digunakan untuk personalisasi target.
+                    </span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={isSaving || !formData.persetujuan}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#18553e] px-6 py-3.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#12422f] disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 sm:w-auto"
+                  >
+                    {isSaving ? "Menyimpan..." : "Simpan & lanjutkan"}
+                    {!isSaving && (
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                        strokeWidth="2.5"
+                        aria-hidden="true"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M14 5l7 7m0 0l-7 7m7-7H3"
+                        />
+                      </svg>
+                    )}
+                  </button>
+                </div>
+                <p className="mt-8 border-t border-gray-100 pt-5 text-[11px] text-gray-400">
+                  FitBite mendukung kebiasaan sehat, bukan pengganti dokter atau
+                  ahli gizi.
+                </p>
+              </form>
+            )}
           </div>
         </main>
-
       </div>
     </div>
   );
 };
 
 export default HealthProfileSetup;
-//
