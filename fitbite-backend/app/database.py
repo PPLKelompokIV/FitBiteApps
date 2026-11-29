@@ -18,6 +18,14 @@ elif "postgresql" in SQLALCHEMY_DATABASE_URL:
 else:
     connect_args = {}
 
+# SQLAlchemy 2.1 memilih driver ``psycopg`` untuk URL PostgreSQL polos,
+# sedangkan requirements proyek memasang psycopg2-binary. Pakai driver yang
+# memang tersedia agar environment `.venv` dapat menyalakan backend.
+if SQLALCHEMY_DATABASE_URL.startswith("postgresql://"):
+    SQLALCHEMY_DATABASE_URL = SQLALCHEMY_DATABASE_URL.replace(
+        "postgresql://", "postgresql+psycopg2://", 1
+    )
+
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args=connect_args,
