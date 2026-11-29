@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useLocation } from "react-router-dom";
 import { getAuthUserInitials } from "../utils/auth";
 import {
+  getCurrentBodyWeight,
+  getCurrentWaterTarget,
+} from "../utils/healthProfile";
+import {
   ChevronRight,
   Bell,
   Calendar,
@@ -460,15 +464,15 @@ export const ActivityAndHydrationSection = (): ReactElement => {
 
   const selectedMet = Number.parseFloat(selected.met.replace(",", "."));
   const numericDuration = Number(duration);
-  const weightKg = Number(localStorage.getItem("fitbite_berat_badan_kg")) || 64;
+  const weightKg = getCurrentBodyWeight() || 0;
   const isDurationValid =
     Number.isInteger(numericDuration) && numericDuration > 0 && numericDuration <= 360;
   const estimatedCalories = isDurationValid
     ? Math.round((selectedMet * 3.5 * weightKg * numericDuration) / 200)
     : null;
 
-  const baseWaterTarget = Number(localStorage.getItem("fitbite_target_cairan_ml")) || 2240;
-  const userWeight = localStorage.getItem("fitbite_berat_badan_kg") || "64";
+  const baseWaterTarget = getCurrentWaterTarget() || 0;
+  const userWeight = getCurrentBodyWeight()?.toString() || "";
   const hasIntenseActivity = activityHistory.some(
     (activity) => activity.met >= 6 && activity.durasi_menit >= 30
   );

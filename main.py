@@ -824,5 +824,3 @@ def get_current_user_profile(token: str | None = None):
             "role": payload.get("role"),
         }
     }
-
-

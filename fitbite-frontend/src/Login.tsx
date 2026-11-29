@@ -5,6 +5,7 @@ import identitasFitbite from "./assets/Identitas FitBite.png";
 import lapisanKeterbacaan from "./assets/Lapisan keterbacaan.png";
 import lariPagiDiTaman from "./assets/Lari pagi di taman.png";
 import { setAuthSession } from "./utils/auth";
+import { cacheHealthProfile } from "./utils/healthProfile";
 import {
   Loader2,
   AlertCircle,
@@ -50,6 +51,9 @@ export const Masuk = () => {
       }
 
       setAuthSession(data.token, data.user, data.audit);
+      if (data.profile?.id_user) {
+        cacheHealthProfile(data.profile);
+      }
       setSuccessMessage(data.message || "Berhasil masuk.");
       navigate(
         data.redirect_url ||

@@ -151,7 +151,7 @@ export const AccountRegistrationSection = () => {
   };
 
   const handleDirectToDashboard = () => {
-    navigate("/bodycheckpagi");
+    navigate("/profil-kesehatan");
   };
 
   return (
@@ -203,7 +203,7 @@ export const AccountRegistrationSection = () => {
                 onClick={handleDirectToDashboard}
                 className="flex items-center justify-center gap-1.5 px-4 py-2 bg-[#167653] hover:bg-[#125f43] text-white font-semibold text-xs rounded-lg shadow transition-colors cursor-pointer"
               >
-                <span>Mulai Sekarang (Body Check Pagi)</span>
+                <span>Lengkapi Profil Kesehatan</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
               <Link

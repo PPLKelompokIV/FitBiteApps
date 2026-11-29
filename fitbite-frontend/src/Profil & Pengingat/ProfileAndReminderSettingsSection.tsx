@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronRight,
@@ -31,8 +31,15 @@ import {
 import { subscribeBrowserPush } from "../utils/webPush";
 import {
   calculateCalorieTargets,
-  sampleCalorieProfile,
 } from "../calorieTargets";
+import {
+  getCurrentBodyWeight,
+  loadHealthProfile,
+  saveHealthProfile,
+  type ActivityLevel,
+  type HealthProfile,
+  type HealthProfilePayload,
+} from "../utils/healthProfile";
 
 type Reminder = {
   key: string;
@@ -55,6 +62,14 @@ type NotificationItem = {
 
 // Lokasi file audio di dalam folder fitbite-frontend/public/notification.mp3
 const SOUNDTRACK_PATH = "/notification.mp3";
+
+const activityOptions: { value: ActivityLevel; label: string }[] = [
+  { value: "sedentari", label: "Sedentari • jarang olahraga" },
+  { value: "ringan", label: "Ringan • 1–3 hari/minggu" },
+  { value: "sedang", label: "Sedang • 3–5 hari/minggu" },
+  { value: "aktif", label: "Aktif • 6–7 hari/minggu" },
+  { value: "sangat_aktif", label: "Sangat aktif • intensif" },
+];
 
 // 6 Pengingat harian FitBite sesuai ERD dan mock UI
 const defaultReminders: Reminder[] = [
@@ -130,23 +145,6 @@ const fallbackNotifications: NotificationItem[] = [
     tautan_tujuan: "/jurnal-evaluasi",
     sudah_dibaca: true,
   },
-];
-
-const calorieTargets = calculateCalorieTargets(sampleCalorieProfile);
-
-const profileStats = [
-  [
-    `Usia • ${sampleCalorieProfile.sex === "female" ? "perempuan" : "laki-laki"}`,
-    `${sampleCalorieProfile.age} tahun`,
-    "12 April 1998",
-  ],
-  ["Tinggi badan", `${sampleCalorieProfile.heightCm} cm`, ""],
-  ["Berat awal • 5 Okt", "64,8 kg", ""],
-  [
-    "Berat kini • 19 Okt",
-    `${sampleCalorieProfile.weightKg.toLocaleString("id-ID", { minimumFractionDigits: 1 })} kg`,
-    "",
-  ],
 ];
 
 const Toggle = ({
@@ -241,7 +239,10 @@ export const ProfileAndReminderSettingsSection = () => {
   const reminderCheckInFlightRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const [personalization, setPersonalization] = useState(true);
+  const [personalization, setPersonalization] = useState(false);
+  const [healthProfile, setHealthProfile] = useState<HealthProfile | null>(null);
+  const [profileError, setProfileError] = useState("");
+  const [targetWeight, setTargetWeight] = useState("");
   const [foodPhotos, setFoodPhotos] = useState(false);
   const [remindersList, setRemindersList] = useState<Reminder[]>(defaultReminders);
   const [enabledReminders, setEnabledReminders] = useState<boolean[]>(
@@ -256,6 +257,105 @@ export const ProfileAndReminderSettingsSection = () => {
   const [confirmation, setConfirmation] = useState("");
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    loadHealthProfile()
+      .then((profile) => {
+        if (!active) return;
+        setHealthProfile(profile);
+        setTargetWeight(
+          profile.target_berat_badan_kg?.toString().replace(".", ",") || "",
+        );
+        setPersonalization(profile.persetujuan_personalisasi);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setProfileError(
+            error instanceof Error ? error.message : "Gagal memuat profil kesehatan.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setProfileLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const calorieTargets = useMemo(() => {
+    if (
+      !healthProfile?.usia ||
+      !healthProfile.jenis_kelamin ||
+      !healthProfile.tinggi_badan_cm ||
+      !healthProfile.tingkat_aktivitas ||
+      !healthProfile.tujuan_kebugaran
+    ) {
+      return null;
+    }
+    const activityFactors = {
+      sedentari: 1.2,
+      ringan: 1.375,
+      sedang: 1.55,
+      aktif: 1.725,
+      sangat_aktif: 1.9,
+    };
+    const weight =
+      getCurrentBodyWeight(healthProfile) ?? healthProfile.berat_badan_awal_kg;
+    if (!weight) return null;
+    return calculateCalorieTargets({
+      age: healthProfile.usia,
+      sex: healthProfile.jenis_kelamin === "perempuan" ? "female" : "male",
+      heightCm: healthProfile.tinggi_badan_cm,
+      weightKg: weight,
+      activityFactor: activityFactors[healthProfile.tingkat_aktivitas],
+      goal: healthProfile.tujuan_kebugaran,
+    });
+  }, [healthProfile]);
+
+  const profileStats = useMemo(() => {
+    if (!healthProfile) return [];
+    const birthDate = healthProfile.tanggal_lahir
+      ? new Intl.DateTimeFormat("id-ID", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }).format(new Date(`${healthProfile.tanggal_lahir}T00:00:00`))
+      : "Belum diisi";
+    const currentWeight = getCurrentBodyWeight(healthProfile);
+    return [
+      [
+        `Usia • ${healthProfile.jenis_kelamin === "perempuan" ? "perempuan" : "laki-laki"}`,
+        healthProfile.usia ? `${healthProfile.usia} tahun` : "—",
+        birthDate,
+      ],
+      [
+        "Tinggi badan",
+        healthProfile.tinggi_badan_cm
+          ? `${healthProfile.tinggi_badan_cm} cm`
+          : "—",
+        healthProfile.bmi !== null && healthProfile.bmi !== undefined
+          ? `BMI ${healthProfile.bmi} • ${healthProfile.bmi_category}`
+          : "",
+      ],
+      [
+        "Berat awal",
+        healthProfile.berat_badan_awal_kg
+          ? `${healthProfile.berat_badan_awal_kg.toLocaleString("id-ID", { minimumFractionDigits: 1 })} kg`
+          : "—",
+        "",
+      ],
+      [
+        "Berat kini",
+        currentWeight
+          ? `${currentWeight.toLocaleString("id-ID", { minimumFractionDigits: 1 })} kg`
+          : "—",
+        "",
+      ],
+    ];
+  }, [healthProfile]);
 
   // State Suara Notifikasi (Soundtrack Custom)
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -682,6 +782,43 @@ export const ProfileAndReminderSettingsSection = () => {
   const handleSimpanPengaturan = async () => {
     setLoading(true);
     try {
+      if (healthProfile) {
+        const parsedTargetWeight = Number(targetWeight.replace(",", "."));
+        if (
+          !Number.isFinite(parsedTargetWeight) ||
+          parsedTargetWeight < 20 ||
+          parsedTargetWeight > 500 ||
+          !healthProfile.tanggal_lahir ||
+          !healthProfile.jenis_kelamin ||
+          !healthProfile.tinggi_badan_cm ||
+          !healthProfile.berat_badan_awal_kg ||
+          !healthProfile.tujuan_kebugaran ||
+          !healthProfile.tingkat_aktivitas
+        ) {
+          showToastMsg(
+            "Profil belum lengkap",
+            "Periksa kembali data profil dan target berat badan.",
+            "error",
+          );
+          return;
+        }
+        const updatedProfile = await saveHealthProfile({
+          tanggal_lahir: healthProfile.tanggal_lahir,
+          jenis_kelamin: healthProfile.jenis_kelamin,
+          tinggi_badan_cm: healthProfile.tinggi_badan_cm,
+          berat_badan_awal_kg: healthProfile.berat_badan_awal_kg,
+          target_berat_badan_kg: parsedTargetWeight,
+          tujuan_kebugaran: healthProfile.tujuan_kebugaran,
+          tingkat_aktivitas: healthProfile.tingkat_aktivitas,
+          persetujuan_personalisasi: personalization,
+        } satisfies HealthProfilePayload);
+        setHealthProfile(updatedProfile);
+        setTargetWeight(
+          updatedProfile.target_berat_badan_kg?.toString().replace(".", ",") ||
+            "",
+        );
+      }
+
       const payloadJadwal = remindersList.map((item, index) => ({
         jenis_pengingat: item.key,
         waktu_jadwal: item.time,
@@ -1125,6 +1262,7 @@ export const ProfileAndReminderSettingsSection = () => {
                 headerAction={
                   <button
                     type="button"
+                    onClick={() => navigate("/profil-kesehatan")}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#167653] hover:underline"
                   >
                     <span>Edit profil</span>
@@ -1150,6 +1288,19 @@ export const ProfileAndReminderSettingsSection = () => {
                   </div>
                 </div>
 
+                {profileError && (
+                  <p role="alert" className="text-xs text-red-600">
+                    {profileError}{" "}
+                    <button
+                      type="button"
+                      onClick={() => navigate("/profil-kesehatan")}
+                      className="font-semibold underline"
+                    >
+                      Periksa profil
+                    </button>
+                  </p>
+                )}
+
                 <div className="flex w-full items-center justify-between pt-1">
                   <div>
                     <h3 className="text-xs font-semibold leading-[18px] text-[#203d32]">
@@ -1161,6 +1312,7 @@ export const ProfileAndReminderSettingsSection = () => {
                   </div>
                   <button
                     type="button"
+                    onClick={() => navigate("/profil-kesehatan")}
                     className="text-xs font-semibold text-[#167653] hover:underline"
                   >
                     Ubah
@@ -1170,6 +1322,11 @@ export const ProfileAndReminderSettingsSection = () => {
                 <div className="h-px w-full bg-[#e1e7df]" />
 
                 <div className="grid w-full grid-cols-2 gap-y-4 gap-x-5">
+                  {profileLoading && (
+                    <p className="col-span-2 text-xs text-[#728078]">
+                      Memuat data profil...
+                    </p>
+                  )}
                   {profileStats.map(([label, value, detail]) => (
                     <div key={label}>
                       <p className="text-[10px] leading-[15px] text-[#728078]">
@@ -1196,7 +1353,16 @@ export const ProfileAndReminderSettingsSection = () => {
               <Card title="Tujuan kesehatan">
                 <SelectField
                   label="Tujuan utama"
-                  value="Turunkan berat badan"
+                  value={
+                    healthProfile?.tujuan_kebugaran === "maintain"
+                      ? "Pertahankan berat badan"
+                      : healthProfile?.tujuan_kebugaran === "gain"
+                        ? "Tambah massa otot"
+                        : healthProfile?.tujuan_kebugaran === "lose"
+                          ? "Turunkan berat badan"
+                          : "Belum diisi"
+                  }
+                  onClick={() => navigate("/profil-kesehatan")}
                 />
 
                 <label className="flex w-full flex-col gap-[7px]">
@@ -1206,7 +1372,8 @@ export const ProfileAndReminderSettingsSection = () => {
                   <span className="flex min-h-[45px] items-center rounded-[10px] border border-[#e1e7df] bg-white px-3.5 focus-within:border-[#167653]">
                     <input
                       aria-label="Target berat"
-                      defaultValue="60,0"
+                      value={targetWeight}
+                      onChange={(event) => setTargetWeight(event.target.value)}
                       className="w-full bg-transparent text-sm text-[#203d32] outline-none"
                     />
                     <span className="text-xs text-[#728078]">kg</span>
@@ -1215,7 +1382,15 @@ export const ProfileAndReminderSettingsSection = () => {
 
                 <SelectField
                   label="Aktivitas rutin"
-                  value="Ringan • 1–3 hari/minggu"
+                  value={
+                    healthProfile?.tingkat_aktivitas
+                      ? activityOptions.find(
+                          (option) =>
+                            option.value === healthProfile.tingkat_aktivitas,
+                        )?.label || "Aktivitas tersimpan"
+                      : "Belum diisi"
+                  }
+                  onClick={() => navigate("/profil-kesehatan")}
                 />
 
                 <div
@@ -1223,9 +1398,9 @@ export const ProfileAndReminderSettingsSection = () => {
                   className="grid w-full grid-cols-3 gap-2"
                 >
                   {[
-                    ["BMR", calorieTargets.bmr],
-                    ["TDEE", calorieTargets.tdee],
-                    ["Sasaran kalori", calorieTargets.calorieTarget],
+                    ["BMR", calorieTargets?.bmr],
+                    ["TDEE", calorieTargets?.tdee],
+                    ["Sasaran kalori", calorieTargets?.calorieTarget],
                   ].map(([label, value]) => (
                     <div
                       key={label}
@@ -1235,7 +1410,9 @@ export const ProfileAndReminderSettingsSection = () => {
                         {label}
                       </p>
                       <strong className="mt-1 block text-sm font-bold text-[#203d32]">
-                        {Number(value).toLocaleString("id-ID")}
+                        {value === undefined
+                          ? "—"
+                          : Number(value).toLocaleString("id-ID")}
                       </strong>
                       <span className="text-[10px] text-[#728078]">
                         kkal/hari
@@ -1245,8 +1422,8 @@ export const ProfileAndReminderSettingsSection = () => {
                 </div>
 
                 <p className="text-[10px] leading-[15px] text-[#728078]">
-                  Estimasi Mifflin-St Jeor. Sasaran turun berat memakai defisit
-                  15% dari TDEE; kebutuhan tiap orang dapat berbeda.
+                  Estimasi Mifflin-St Jeor berdasarkan data profil kesehatan.
+                  Kebutuhan tiap orang dapat berbeda.
                 </p>
 
                 <div className="flex w-full items-start gap-2.5 rounded-[12px] bg-[#eaf3e9] p-3.5">
@@ -1254,7 +1431,9 @@ export const ProfileAndReminderSettingsSection = () => {
                   <p className="flex-1 text-[11px] leading-[16.5px] text-[#124b39]">
                     Sasaran kalori harianmu sekitar{" "}
                     <strong>
-                      {calorieTargets.calorieTarget.toLocaleString("id-ID")} kkal
+                      {calorieTargets
+                        ? `${calorieTargets.calorieTarget.toLocaleString("id-ID")} kkal`
+                        : "lengkapi profil kesehatan"}
                     </strong>
                     .
                   </p>
