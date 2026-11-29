@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -25,47 +25,8 @@ import {
   sampleCalorieProfile,
 } from "../calorieTargets";
 
-const initialMeals = [
-  {
-    name: "Sarapan",
-    detail: "07.30 • Oat, pisang, yoghurt",
-    calories: 350,
-    icon: "breakfast",
-  },
-  {
-    name: "Makan siang",
-    detail: "12.30 • Nasi merah, ayam, tempe, sayur",
-    calories: 600,
-    icon: "lunch",
-  },
-  {
-    name: "Camilan",
-    detail: "15.00 • Pepaya & yoghurt",
-    calories: 150,
-    icon: "snack",
-  },
-  {
-    name: "Makan malam",
-    detail: "18.00 • Sup sayur & tahu",
-    calories: 250,
-    icon: "dinner",
-  },
-];
-
-const activities = [
-  {
-    name: "Bersepeda intens",
-    detail: "16.00 • 30 menit · 6,0 MET",
-    calories: 202,
-    icon: Bike,
-  },
-  {
-    name: "Yoga",
-    detail: "17.00 • 20 menit · 2,5 MET",
-    calories: 56,
-    icon: Activity,
-  },
-];
+const defaultActivities = [];
+const defaultMeals = [];
 
 const recommendations = [
   {
@@ -83,9 +44,9 @@ const recommendations = [
 ];
 
 const defaultNutrients = [
-  { name: "Protein", actual: 90, target: 100, color: "#167653" },
-  { name: "Karbohidrat", actual: 150, target: 190, color: "#8eab58" },
-  { name: "Lemak", actual: 43, target: 60, color: "#cbab6d" },
+  { name: "Protein", actual: 0, target: 100, color: "#167653" },
+  { name: "Karbohidrat", actual: 0, target: 190, color: "#8eab58" },
+  { name: "Lemak", actual: 0, target: 60, color: "#cbab6d" },
 ];
 
 const calorieTargets = calculateCalorieTargets(sampleCalorieProfile);
@@ -154,7 +115,9 @@ const FoodIcon = ({ kind }) => {
 export const DashboardHariIni = () => {
   const navigate = useNavigate();
   const [isMealModalOpen, setIsMealModalOpen] = useState(false);
-  const [mealList, setMealList] = useState([]);
+  const [mealList, setMealList] = useState(defaultMeals);
+  const [activityList, setActivityList] = useState(defaultActivities);
+  const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
 
   const [baseWater, setBaseWater] = useState(
     () => Number(localStorage.getItem("fitbite_target_cairan_ml")) || 2240,
@@ -163,23 +126,24 @@ export const DashboardHariIni = () => {
     () => localStorage.getItem("fitbite_berat_badan_kg") || "64",
   );
   const [sleepInfo, setSleepInfo] = useState(() => {
-    const dur = localStorage.getItem("fitbite_sleep_duration") || "7,5";
-    const qual = localStorage.getItem("fitbite_sleep_quality") || "nyenyak";
+    const dur = localStorage.getItem("fitbite_sleep_duration") || "0";
+    const qual = localStorage.getItem("fitbite_sleep_quality") || "belum dicatat";
     return `${dur} jam • ${qual.toLowerCase()}`;
   });
   const [energyInfo, setEnergyInfo] = useState(() => {
-    const lvl = localStorage.getItem("fitbite_energy_level") || "4";
+    const lvl = localStorage.getItem("fitbite_energy_level") || "0";
     const labels = {
+      "0": "belum dicatat",
       "1": "sangat lelah",
       "2": "lelah",
       "3": "cukup",
       "4": "berenergi",
       "5": "sangat segar",
     };
-    return `${lvl}/5 • ${labels[lvl] || "berenergi"}`;
+    return `${lvl}/5 • ${labels[lvl] || "belum dicatat"}`;
   });
   const [savedTime, setSavedTime] = useState(
-    () => localStorage.getItem("fitbite_bodycheck_time") || "06.48",
+    () => localStorage.getItem("fitbite_bodycheck_time") || "-",
   );
 
   const [water, setWater] = useState(() => {
@@ -192,67 +156,85 @@ export const DashboardHariIni = () => {
         }
       }
     } catch {
-      // fallback
+      // fallback ke 0
     }
-    return 1750;
+    return 0;
   });
 
   const [apiTargetKalori, setApiTargetKalori] = useState<number | null>(null);
-  const [apiKaloriMasuk, setApiKaloriMasuk] = useState<number | null>(null);
-  const [apiKaloriTerbakar, setApiKaloriTerbakar] = useState<number | null>(null);
+  const [apiKaloriMasuk, setApiKaloriMasuk] = useState<number>(0);
+  const [apiKaloriTerbakar, setApiKaloriTerbakar] = useState<number>(0);
+  const [apiDurasiMenit, setApiDurasiMenit] = useState<number>(0);
   const [apiTargetAir, setApiTargetAir] = useState<number | null>(null);
   const [apiNutrients, setApiNutrients] = useState(null);
 
-  const waterTarget = apiTargetAir ?? baseWater + 400;
+  const waterTarget = apiTargetAir ?? baseWater;
   const waterPercent = Math.min(100, hitungPersen(water, waterTarget));
   const remainingWater = hitungSisaAir(waterTarget, water);
 
-  useEffect(() => {
-    const savedTarget = localStorage.getItem("fitbite_target_cairan_ml");
-    const savedWeight = localStorage.getItem("fitbite_berat_badan_kg");
-    const savedDur = localStorage.getItem("fitbite_sleep_duration");
-    const savedQual = localStorage.getItem("fitbite_sleep_quality");
-    const savedLvl = localStorage.getItem("fitbite_energy_level");
-    const savedT = localStorage.getItem("fitbite_bodycheck_time");
+  const loadDashboardData = useCallback(async () => {
+    setIsLoadingDashboard(true);
+    try {
+      const savedTarget = localStorage.getItem("fitbite_target_cairan_ml");
+      const savedWeight = localStorage.getItem("fitbite_berat_badan_kg");
+      const savedDur = localStorage.getItem("fitbite_sleep_duration");
+      const savedQual = localStorage.getItem("fitbite_sleep_quality");
+      const savedLvl = localStorage.getItem("fitbite_energy_level");
+      const savedT = localStorage.getItem("fitbite_bodycheck_time");
 
-    if (savedTarget) setBaseWater(Number(savedTarget));
-    if (savedWeight) setUserWeight(savedWeight);
-    if (savedT) setSavedTime(savedT);
-    if (savedDur || savedQual) {
-      setSleepInfo(`${savedDur || "7,5"} jam • ${(savedQual || "nyenyak").toLowerCase()}`);
-    }
-    if (savedLvl) {
-      const labels = {
-        "1": "sangat lelah",
-        "2": "lelah",
-        "3": "cukup",
-        "4": "berenergi",
-        "5": "sangat segar",
-      };
-      setEnergyInfo(`${savedLvl}/5 • ${labels[savedLvl] || "berenergi"}`);
-    }
+      if (savedTarget) setBaseWater(Number(savedTarget));
+      if (savedWeight) setUserWeight(savedWeight);
+      if (savedT) setSavedTime(savedT);
+      if (savedDur || savedQual) {
+        setSleepInfo(
+          `${savedDur || "0"} jam • ${(savedQual || "belum dicatat").toLowerCase()}`,
+        );
+      }
+      if (savedLvl) {
+        const labels = {
+          "0": "belum dicatat",
+          "1": "sangat lelah",
+          "2": "lelah",
+          "3": "cukup",
+          "4": "berenergi",
+          "5": "sangat segar",
+        };
+        setEnergyInfo(`${savedLvl}/5 • ${labels[savedLvl] || "belum dicatat"}`);
+      }
 
-    fetch("http://localhost:8000/api/dashboard/today?id_user=1")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data) return;
-        if (data.energi) {
-          setApiTargetKalori(Number(data.energi.target_kalori));
-          setApiKaloriMasuk(Number(data.energi.kalori_masuk));
-          setApiKaloriTerbakar(Number(data.energi.kalori_terbakar));
+      const res = await fetch("http://localhost:8000/api/dashboard/today?id_user=1");
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.energi) {
+          setApiTargetKalori(Number(data.energi.target_kalori ?? calorieTargets.calorieTarget));
+          setApiKaloriMasuk(Number(data.energi.kalori_masuk ?? 0));
+          setApiKaloriTerbakar(Number(data.energi.kalori_terbakar ?? 0));
+          setApiDurasiMenit(Number(data.energi.durasi_menit ?? 0));
         }
-        if (data.hidrasi) {
-          setWater(Number(data.hidrasi.air_masuk_ml));
-          setApiTargetAir(Number(data.hidrasi.target_air_ml));
+        if (data?.hidrasi) {
+          setWater(Number(data.hidrasi.air_masuk_ml ?? 0));
+          setApiTargetAir(Number(data.hidrasi.target_air_ml ?? baseWater));
         }
-        if (data.makronutrien) {
+        if (data?.makronutrien) {
           setApiNutrients(data.makronutrien);
         }
-      })
-      .catch(() => {
-        // Backend offline: gunakan data lokal
-      });
-  }, []);
+        if (Array.isArray(data?.meals)) {
+          setMealList(data.meals);
+        }
+        if (Array.isArray(data?.activities)) {
+          setActivityList(data.activities);
+        }
+      }
+    } catch {
+      // Backend offline atau belum ada data: pertahankan state bernilai 0 / lokal
+    } finally {
+      setIsLoadingDashboard(false);
+    }
+  }, [baseWater]);
+
+  useEffect(() => {
+    loadDashboardData();
+  }, [loadDashboardData]);
 
   const handleAddWater = async (amount) => {
     const newTotal = Math.min(waterTarget, water + amount);
@@ -294,34 +276,33 @@ export const DashboardHariIni = () => {
   };
 
   const displayedMeals = useMemo(
-    () => [
-      ...initialMeals,
-      ...mealList.map((meal) => ({
+    () =>
+      mealList.map((meal) => ({
         name: meal.name,
-        detail: `${meal.time} • Dicatat hari ini`,
-        calories: Number(meal.calories),
-        icon: "snack",
+        detail: meal.detail || `${meal.time || "Hari ini"} • Dicatat hari ini`,
+        calories: Number(meal.calories || 0),
+        icon: meal.icon || "snack",
       })),
-    ],
     [mealList],
   );
 
-  const localCaloriesConsumed = displayedMeals.reduce(
+  const mealCaloriesSum = displayedMeals.reduce(
     (total, meal) => total + meal.calories,
     0,
   );
-  const localCaloriesBurned = activities.reduce(
-    (total, activity) => total + activity.calories,
+  const activityCaloriesSum = activityList.reduce(
+    (total, activity) => total + Number(activity.calories || 0),
     0,
   );
 
   const targetKaloriAktif = apiTargetKalori ?? calorieTargets.calorieTarget;
-  const kaloriMasukAktif =
-    mealList.length > 0
-      ? (apiKaloriMasuk ?? 1350) +
-        mealList.reduce((sum, m) => sum + Number(m.calories || 0), 0)
-      : (apiKaloriMasuk ?? localCaloriesConsumed);
-  const kaloriTerbakarAktif = apiKaloriTerbakar ?? localCaloriesBurned;
+  const kaloriMasukAktif = mealCaloriesSum > 0 ? mealCaloriesSum : apiKaloriMasuk;
+  const kaloriTerbakarAktif =
+    activityCaloriesSum > 0 ? activityCaloriesSum : apiKaloriTerbakar;
+  const totalDurasiAktif =
+    activityList.length > 0
+      ? activityList.reduce((sum, item) => sum + Number(item.duration || 0), 0)
+      : apiDurasiMenit;
 
   const remainingCalories = hitungSisaKalori(
     targetKaloriAktif,
@@ -339,37 +320,37 @@ export const DashboardHariIni = () => {
     return [
       {
         name: "Protein",
-        actual: apiNutrients.protein?.aktual_g ?? 0,
-        target: apiNutrients.protein?.target_g ?? 100,
+        actual: Number(apiNutrients.protein?.aktual_g ?? 0),
+        target: Number(apiNutrients.protein?.target_g ?? 100),
         percent:
           apiNutrients.protein?.persentase ??
           hitungPersen(
-            apiNutrients.protein?.aktual_g ?? 0,
-            apiNutrients.protein?.target_g ?? 100,
+            Number(apiNutrients.protein?.aktual_g ?? 0),
+            Number(apiNutrients.protein?.target_g ?? 100),
           ),
         color: "#167653",
       },
       {
         name: "Karbohidrat",
-        actual: apiNutrients.karbohidrat?.aktual_g ?? 0,
-        target: apiNutrients.karbohidrat?.target_g ?? 190,
+        actual: Number(apiNutrients.karbohidrat?.aktual_g ?? 0),
+        target: Number(apiNutrients.karbohidrat?.target_g ?? 190),
         percent:
           apiNutrients.karbohidrat?.persentase ??
           hitungPersen(
-            apiNutrients.karbohidrat?.aktual_g ?? 0,
-            apiNutrients.karbohidrat?.target_g ?? 190,
+            Number(apiNutrients.karbohidrat?.aktual_g ?? 0),
+            Number(apiNutrients.karbohidrat?.target_g ?? 190),
           ),
         color: "#8eab58",
       },
       {
         name: "Lemak",
-        actual: apiNutrients.lemak?.aktual_g ?? 0,
-        target: apiNutrients.lemak?.target_g ?? 60,
+        actual: Number(apiNutrients.lemak?.aktual_g ?? 0),
+        target: Number(apiNutrients.lemak?.target_g ?? 60),
         percent:
           apiNutrients.lemak?.persentase ??
           hitungPersen(
-            apiNutrients.lemak?.aktual_g ?? 0,
-            apiNutrients.lemak?.target_g ?? 60,
+            Number(apiNutrients.lemak?.aktual_g ?? 0),
+            Number(apiNutrients.lemak?.target_g ?? 60),
           ),
         color: "#cbab6d",
       },
@@ -393,7 +374,7 @@ export const DashboardHariIni = () => {
           </nav>
           <div className="flex items-center gap-3 sm:gap-[18px]">
             <span className="rounded-full bg-[#f0f3ec] px-3 py-1.5 text-[11px] font-semibold text-[#728078]">
-              Data contoh
+              {isLoadingDashboard ? "Memuat data..." : "Data hari ini"}
             </span>
             <button
               type="button"
@@ -404,10 +385,10 @@ export const DashboardHariIni = () => {
               <span className="absolute -right-0.5 top-0 h-1.5 w-1.5 rounded-full bg-[#167653]" />
             </button>
             <div
-              aria-label="Profil Nadia Putri"
+              aria-label="Profil Pengguna"
               className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[#dcebb2] text-[11px] font-bold text-[#203d32]"
             >
-              NP
+              FB
             </div>
           </div>
         </header>
@@ -419,7 +400,9 @@ export const DashboardHariIni = () => {
                 Hari baik dimulai dari pilihan kecil.
               </h1>
               <p className="mt-1.5 text-xs leading-[19px] text-[#728078] sm:text-[13px]">
-                Halo, Nadia. Ini perjalanan sehatmu pada Senin, 19 Oktober 2026 • 18.30 WIB.
+                {isLoadingDashboard
+                  ? "Sedang memuat ringkasan harianmu..."
+                  : "Pantau asupan makanan, gerak tubuh, dan hidrasi harianmu hari ini."}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -449,10 +432,10 @@ export const DashboardHariIni = () => {
               </div>
               <div>
                 <p className="text-[13px] font-bold text-[#203d32]">
-                  Body Check selesai
+                  Body Check
                 </p>
                 <p className="mt-0.5 text-[11px] text-[#728078]">
-                  Tersimpan pukul {savedTime}
+                  Waktu catat: {savedTime}
                 </p>
               </div>
             </div>
@@ -578,7 +561,8 @@ export const DashboardHariIni = () => {
                         {nutrient.name}
                       </strong>
                       <span className="whitespace-nowrap text-[11px] text-[#728078]">
-                        {nutrient.actual} / {nutrient.target} g ({Math.round(nutrient.percent)}%)
+                        {nutrient.actual} / {nutrient.target} g (
+                        {Math.round(nutrient.percent)}%)
                       </span>
                     </div>
                     <div className="h-[7px] overflow-hidden rounded-full bg-[#f0f3ec]">
@@ -629,7 +613,7 @@ export const DashboardHariIni = () => {
               </div>
               <div className="flex flex-col gap-1">
                 <p className="text-[11px] leading-[17px] text-[#728078]">
-                  Dasar {baseWater.toLocaleString("id-ID")} ml (35 ml × {userWeight} kg) + bonus olahraga
+                  Dasar {baseWater.toLocaleString("id-ID")} ml (35 ml × {userWeight} kg)
                 </p>
                 <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#edf7f0] px-2 py-0.5 text-[10px] font-medium text-[#167653]">
                   <Sparkles size={11} /> Target otomatis
@@ -661,7 +645,9 @@ export const DashboardHariIni = () => {
                     Pengingat berikutnya
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#728078]">
-                    19.00 • Minum air, beri jeda sejenak
+                    {water === 0
+                      ? "0 ml tercatat • Mulai catat asupan airmu"
+                      : "Minum air, beri jeda sejenak"}
                   </p>
                 </div>
               </div>
@@ -679,78 +665,109 @@ export const DashboardHariIni = () => {
             <Card className="flex flex-col gap-4">
               <SectionTitle
                 title="Yang sudah kamu nikmati"
-                subtitle={`${displayedMeals.length} waktu makan • semua nilai merupakan estimasi`}
+                subtitle={`${displayedMeals.length} waktu makan • ${kaloriMasukAktif.toLocaleString("id-ID")} kkal`}
                 action={
                   <SmallAction onClick={() => navigate("/jurnal-makanan")}>
                     Buka jurnal →
                   </SmallAction>
                 }
               />
-              <div className="flex flex-col">
-                {displayedMeals.map((meal, index) => (
-                  <div
-                    key={`${meal.name}-${index}`}
-                    className={`flex items-center gap-3 py-2.5 ${
-                      index !== displayedMeals.length - 1
-                        ? "border-b border-[#edf0eb]"
-                        : ""
-                    }`}
-                  >
-                    <FoodIcon kind={meal.icon} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-semibold text-[#203d32]">
-                        {meal.name}
-                      </p>
-                      <p className="mt-0.5 truncate text-[11px] text-[#728078]">
-                        {meal.detail}
-                      </p>
-                    </div>
-                    <strong className="whitespace-nowrap text-xs font-bold text-[#203d32]">
-                      {Number(meal.calories).toLocaleString("id-ID")} kkal
-                    </strong>
+              {displayedMeals.length === 0 ? (
+                <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-dashed border-[#d7e0d5] bg-[#fafcf9] p-5 sm:flex-row sm:items-center">
+                  <div>
+                    <p className="text-[13px] font-semibold text-[#203d32]">
+                      Belum ada makanan tercatat hari ini (0 kkal)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#728078]">
+                      Catat sarapan, makan siang, camilan, atau makan malam untuk mulai memantau asupanmu.
+                    </p>
                   </div>
-                ))}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsMealModalOpen(true)}
+                    className="shrink-0 rounded-[9px] bg-[#167653] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#126244]"
+                  >
+                    + Catat makanan
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col">
+                  {displayedMeals.map((meal, index) => (
+                    <div
+                      key={`${meal.name}-${index}`}
+                      className={`flex items-center gap-3 py-2.5 ${
+                        index !== displayedMeals.length - 1
+                          ? "border-b border-[#edf0eb]"
+                          : ""
+                      }`}
+                    >
+                      <FoodIcon kind={meal.icon} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-semibold text-[#203d32]">
+                          {meal.name}
+                        </p>
+                        <p className="mt-0.5 truncate text-[11px] text-[#728078]">
+                          {meal.detail}
+                        </p>
+                      </div>
+                      <strong className="whitespace-nowrap text-xs font-bold text-[#203d32]">
+                        {Number(meal.calories).toLocaleString("id-ID")} kkal
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
 
             <Card className="flex flex-col gap-4">
               <SectionTitle
                 title="Gerak yang berarti"
-                subtitle={`50 menit • ${kaloriTerbakarAktif} kkal terbakar`}
+                subtitle={`${totalDurasiAktif} menit • ${kaloriTerbakarAktif.toLocaleString("id-ID")} kkal terbakar`}
                 action={
                   <SmallAction onClick={() => navigate("/aktivitas-hidrasi")}>
                     Lihat aktivitas →
                   </SmallAction>
                 }
               />
-              <div className="flex flex-col">
-                {activities.map((item, index) => {
-                  const Icon = item.icon;
-                  return (
-                    <div
-                      key={item.name}
-                      className={`flex items-center gap-3 py-2.5 ${
-                        index === 0 ? "border-b border-[#edf0eb]" : ""
-                      }`}
-                    >
-                      <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl bg-[#eaf3e9] text-[#167653]">
-                        <Icon size={19} />
+              {activityList.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#d7e0d5] bg-[#fafcf9] p-4">
+                  <p className="text-[13px] font-semibold text-[#203d32]">
+                    Belum ada aktivitas fisik (0 menit • 0 kkal)
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#728078]">
+                    Tambahkan aktivitas di halaman Aktivitas & Hidrasi jika ingin mencatat gerak tubuh hari ini.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col">
+                  {activityList.map((item, index) => {
+                    const Icon = item.icon || Activity;
+                    return (
+                      <div
+                        key={`${item.name}-${index}`}
+                        className={`flex items-center gap-3 py-2.5 ${
+                          index === 0 ? "border-b border-[#edf0eb]" : ""
+                        }`}
+                      >
+                        <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl bg-[#eaf3e9] text-[#167653]">
+                          <Icon size={19} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-semibold text-[#203d32]">
+                            {item.name}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#728078]">
+                            {item.detail}
+                          </p>
+                        </div>
+                        <strong className="whitespace-nowrap text-xs font-bold text-[#203d32]">
+                          {Number(item.calories || 0)} kkal
+                        </strong>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-[#203d32]">
-                          {item.name}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-[#728078]">
-                          {item.detail}
-                        </p>
-                      </div>
-                      <strong className="whitespace-nowrap text-xs font-bold text-[#203d32]">
-                        {item.calories} kkal
-                      </strong>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
               <div className="rounded-[10px] bg-[#fbf2e2] p-3.5 text-[#a86c24]">
                 <p className="text-xs font-semibold">Evaluasi malam • 20.00</p>
                 <p className="mt-1 text-[11px] leading-[17px]">
