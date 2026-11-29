@@ -138,6 +138,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   const MAX_SEKALI_MINUM_ML = 2000;
 
   const [selectedActivity, setSelectedActivity] = useState("Jalan kaki");
+  const [recommendedActivity, setRecommendedActivity] = useState<Activity | null>(null);
   const [duration, setDuration] = useState("20");
   const [startTime, setStartTime] = useState("19:00");
   const [customAmount, setCustomAmount] = useState("200");
@@ -151,12 +152,28 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     const params = new URLSearchParams(location.search);
     const requestedActivity = params.get("aktivitas");
     const requestedDuration = Number(params.get("durasi"));
+    const requestedMet = Number(params.get("met"));
     const matchingActivity = activityOptions.find(
       (activity) => activity.name === requestedActivity
     );
 
     if (matchingActivity) {
       setSelectedActivity(matchingActivity.name);
+      setRecommendedActivity(null);
+      setSaved(false);
+      setActivityError("");
+    } else if (
+      requestedActivity &&
+      Number.isFinite(requestedMet) &&
+      requestedMet > 0 &&
+      requestedMet <= 30
+    ) {
+      setSelectedActivity(requestedActivity);
+      setRecommendedActivity({
+        name: requestedActivity,
+        met: `${requestedMet.toLocaleString("id-ID")} MET`,
+        icon: Footprints,
+      });
       setSaved(false);
       setActivityError("");
     }
@@ -423,11 +440,22 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     handleDeleteDrink(history.length - 1);
   };
 
+  const selectableActivities = recommendedActivity
+    ? [
+        recommendedActivity,
+        ...activityOptions.filter(
+          (activity) => activity.name !== recommendedActivity.name
+        ),
+      ]
+    : activityOptions;
+
   const selected = useMemo(
     () =>
-      activityOptions.find((activity) => activity.name === selectedActivity) ??
+      (recommendedActivity?.name === selectedActivity
+        ? recommendedActivity
+        : activityOptions.find((activity) => activity.name === selectedActivity)) ??
       activityOptions[0],
-    [selectedActivity]
+    [recommendedActivity, selectedActivity]
   );
 
   const selectedMet = Number.parseFloat(selected.met.replace(",", "."));
@@ -809,7 +837,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                 Pilih aktivitas dan durasi; kalori diperkirakan otomatis.
               </p>
               <div className="mt-[18px] grid grid-cols-3 gap-2.5">
-                {activityOptions.map((activity) => {
+                {selectableActivities.map((activity) => {
                   const ActivityIcon = activity.icon;
                   const isSelected = selectedActivity === activity.name;
                   return (
@@ -818,6 +846,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                       key={activity.name}
                       onClick={() => {
                         setSelectedActivity(activity.name);
+                        setRecommendedActivity(null);
                         setSaved(false);
                         setActivityError("");
                       }}
@@ -917,11 +946,12 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                     <button
                       type="button"
                       key={suggestion.name}
-                      onClick={() =>
+                      onClick={() => {
+                        setRecommendedActivity(null);
                         setSelectedActivity(
                           suggestion.name.replace(" santai", "").replace(" pemulihan", "")
-                        )
-                      }
+                        );
+                      }}
                       className="rounded-2xl bg-[#eaf3e9] p-5 text-left border border-transparent hover:border-[#167653]/30 transition-all"
                     >
                       <SuggIcon className="h-[26px] w-[26px] text-[#167653]" />

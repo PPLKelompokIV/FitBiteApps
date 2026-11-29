@@ -8,6 +8,7 @@ import re
 from typing import Literal, Optional
 import uuid
 
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -25,6 +26,7 @@ from app.routers import (
     calorie_targets,
     evaluations,
     food_logs,
+    menu_recommendations,
     notifications,
     daily_logs,
     push,
@@ -39,15 +41,19 @@ from app.services.calorie_calculator import (
     hitungTDEEDinamis,
 )
 from app.services.calorie_target_schema import ensure_calorie_target_schema
+from app.services.activity_catalog_schema import ensure_activity_catalog_schema
+from app.services.food_catalog_schema import ensure_food_catalog_schema
 from app.services.web_push import (
     ensure_push_subscription_column,
     start_push_scheduler,
     stop_push_scheduler,
 )
 
+load_dotenv()
+
 ROUTER_API_KEY = os.getenv("ROUTER_API_KEY", "")
-ROUTER_BASE_URL = os.getenv("ROUTER_BASE_URL", "http://localhost:20128/v1")
-ROUTER_VISION_MODEL = os.getenv("ROUTER_VISION_MODEL", "ag/gemini-3.8-flash-high")
+ROUTER_BASE_URL = os.getenv("ROUTER_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
+ROUTER_VISION_MODEL = os.getenv("ROUTER_VISION_MODEL", "gemini-2.5-flash")
 
 WIB = datetime.timezone(datetime.timedelta(hours=7))
 _auto_triggered_dates: set[str] = set()
@@ -104,6 +110,8 @@ async def evening_evaluation_scheduler_loop():
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     ensure_calorie_target_schema(engine)
+    ensure_activity_catalog_schema(engine)
+    ensure_food_catalog_schema(engine)
     ensure_push_subscription_column()
     start_push_scheduler()
     scheduler_task = asyncio.create_task(evening_evaluation_scheduler_loop())
@@ -121,6 +129,7 @@ for router_module in (
     calorie_targets,
     evaluations,
     food_logs,
+    foods,
     notifications,
     reminders,
     water_logs,
@@ -128,12 +137,14 @@ for router_module in (
     app.include_router(router_module.router)
 app.include_router(activity_logs.activities_router)
 
-# Izinkan komunikasi dari Frontend (5173) & Node.js (5000)
+# Izinkan komunikasi dari frontend Vite (5173/5174) & Node.js (5000)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
         "http://localhost:5000",
     ],
     allow_credentials=True,
@@ -151,6 +162,7 @@ app.include_router(notifications.router)
 app.include_router(daily_logs.router)
 app.include_router(push.router)
 app.include_router(admin_users.router)
+app.include_router(menu_recommendations.router)
 
 
 @app.get("/", tags=["Service"])

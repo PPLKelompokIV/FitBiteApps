@@ -1,14 +1,39 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.activity_log import ActivityLog
+from app.services.activity_recommendations import sarankanAktivitas
 
 router = APIRouter(prefix="/api/activity-logs", tags=["Activity Log"])
 activities_router = APIRouter(tags=["Activity Log"])
+
+
+@activities_router.get("/api/activities/recommendations")
+def get_activity_recommendations(
+    skor_energi: int = Query(ge=1, le=5),
+    db: Session = Depends(get_db),
+):
+    recommendation = sarankanAktivitas(db, skor_energi)
+    if not recommendation["aktivitas"]:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Belum ada aktivitas pada katalog untuk kategori "
+                f"{recommendation['kategori_disarankan']}."
+            ),
+        )
+
+    return {
+        "status": "success",
+        "data": {
+            "skor_energi": skor_energi,
+            **recommendation,
+        },
+    }
 
 
 class ActivityLogCreateRequest(BaseModel):
