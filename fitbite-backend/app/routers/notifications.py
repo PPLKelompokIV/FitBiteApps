@@ -76,13 +76,13 @@ class TriggerReminderNotificationRequest(BaseModel):
 
 def seed_notifications_if_needed(db: Session, id_user: int):
     existing_count = db.query(Notification).filter(Notification.id_user == id_user).count()
-    if existing_count == 0:
+    if id_user == 1 and existing_count == 0:
         for item in DEFAULT_NOTIFICATIONS:
             db.add(Notification(**{**item, "id_user": id_user}))
         db.commit()
 
 @router.get("/{id_user}")
-def get_user_notifications(id_user: int, auto_seed: bool = True, db: Session = Depends(get_db)):
+def get_user_notifications(id_user: int, auto_seed: bool = False, db: Session = Depends(get_db)):
     if auto_seed:
         seed_notifications_if_needed(db, id_user)
 

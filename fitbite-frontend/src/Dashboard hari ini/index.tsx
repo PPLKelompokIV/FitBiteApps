@@ -28,6 +28,7 @@ import {
   getAuthUserFirstName,
   getAuthUserInitials,
   getAuthUserName,
+  getNumericUserId,
 } from "../utils/auth";
 import {
   getCurrentBodyWeight,
@@ -63,6 +64,11 @@ const hitungPersen = (actual, target) => {
 
 const hitungSisaAir = (target, actual) =>
   Math.max(0, Number(target || 0) - Number(actual || 0));
+
+const formatGram = (value) =>
+  Number(Number(value || 0).toFixed(1)).toLocaleString("id-ID", {
+    maximumFractionDigits: 1,
+  });
 
 const Card = ({ children, className = "" }) => (
   <section
@@ -118,16 +124,20 @@ const FoodIcon = ({ kind }) => {
 export const DashboardHariIni = () => {
   const navigate = useNavigate();
   const authUser = getAuthUser();
+  const numericUserId = getNumericUserId(authUser);
   const [isMealModalOpen, setIsMealModalOpen] = useState(false);
   const [mealList, setMealList] = useState([]);
   const [activityList, setActivityList] = useState([]);
   const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
+  const [isEmptyState, setIsEmptyState] = useState(false);
+  const [emptyMessage, setEmptyMessage] = useState("");
 
   const [apiTargetKalori, setApiTargetKalori] = useState(null);
   const [apiKaloriMasuk, setApiKaloriMasuk] = useState(0);
   const [apiKaloriTerbakar, setApiKaloriTerbakar] = useState(0);
   const [apiDurasiMenit, setApiDurasiMenit] = useState(0);
   const [apiTargetAir, setApiTargetAir] = useState(null);
+  const [apiBonusAir, setApiBonusAir] = useState(0);
   const [apiNutrients, setApiNutrients] = useState(defaultNutrients);
 
   const [calorieTarget, setCalorieTarget] = useState(null);
@@ -286,7 +296,10 @@ export const DashboardHariIni = () => {
       const savedQual = localStorage.getItem("fitbite_sleep_quality");
       const savedLvl = localStorage.getItem("fitbite_energy_level");
 
-      if (savedTarget) setBaseWater(Number(savedTarget));
+      const resolvedBaseWater = Number(
+        savedTarget || getCurrentWaterTarget() || 0,
+      );
+      if (resolvedBaseWater > 0) setBaseWater(resolvedBaseWater);
       if (savedWeight) setUserWeight(savedWeight);
       if (savedT) setSavedTime(savedT);
       if (savedDur || savedQual) {
@@ -314,11 +327,23 @@ export const DashboardHariIni = () => {
         }
       }
 
+      const todayIso = new Date().toLocaleDateString("en-CA");
+      const params = new URLSearchParams({
+        id_user: String(numericUserId),
+        tanggal: todayIso,
+      });
+      if (resolvedBaseWater > 0) {
+        params.set("target_air_dasar", String(Math.round(resolvedBaseWater)));
+      }
+
       const res = await fetch(
-        "http://localhost:8000/api/dashboard/today?id_user=1",
+        `http://localhost:8000/api/dashboard/today?${params.toString()}`,
       );
       if (res.ok) {
         const data = await res.json();
+        setIsEmptyState(Boolean(data?.empty_state));
+        setEmptyMessage(data?.empty_message || "");
+
         if (data?.energi) {
           if (data.energi.target_kalori !== undefined) {
             setApiTargetKalori(Number(data.energi.target_kalori));
@@ -329,6 +354,13 @@ export const DashboardHariIni = () => {
         }
         if (data?.hidrasi) {
           setWater(Number(data.hidrasi.air_masuk_ml ?? 0));
+          setApiBonusAir(Number(data.hidrasi.bonus_olahraga_ml ?? 0));
+          if (
+            resolvedBaseWater === 0 &&
+            data.hidrasi.target_dasar_ml !== undefined
+          ) {
+            setBaseWater(Number(data.hidrasi.target_dasar_ml));
+          }
           if (data.hidrasi.target_air_ml !== undefined) {
             setApiTargetAir(Number(data.hidrasi.target_air_ml));
           }
@@ -343,22 +375,46 @@ export const DashboardHariIni = () => {
           setApiNutrients([
             {
               name: "Protein",
-              actual: Number(m.protein?.actual ?? m.protein_g ?? 0),
-              target: Number(m.protein?.target ?? 100),
+              actual: Number(
+                m.protein?.aktual_g ??
+                  m.protein?.actual_g ??
+                  m.protein?.actual ??
+                  m.protein_g ??
+                  0,
+              ),
+              target: Number(m.protein?.target_g ?? m.protein?.target ?? 100),
               color: "#167653",
             },
             {
               name: "Karbohidrat",
               actual: Number(
-                m.karbohidrat?.actual ?? m.karbo?.actual ?? m.karbo_g ?? 0,
+                m.karbohidrat?.aktual_g ??
+                  m.karbohidrat?.actual_g ??
+                  m.karbohidrat?.actual ??
+                  m.karbo?.aktual_g ??
+                  m.karbo?.actual ??
+                  m.karbo_g ??
+                  0,
               ),
-              target: Number(m.karbohidrat?.target ?? m.karbo?.target ?? 190),
+              target: Number(
+                m.karbohidrat?.target_g ??
+                  m.karbohidrat?.target ??
+                  m.karbo?.target_g ??
+                  m.karbo?.target ??
+                  190,
+              ),
               color: "#8eab58",
             },
             {
               name: "Lemak",
-              actual: Number(m.lemak?.actual ?? m.lemak_g ?? 0),
-              target: Number(m.lemak?.target ?? 60),
+              actual: Number(
+                m.lemak?.aktual_g ??
+                  m.lemak?.actual_g ??
+                  m.lemak?.actual ??
+                  m.lemak_g ??
+                  0,
+              ),
+              target: Number(m.lemak?.target_g ?? m.lemak?.target ?? 60),
               color: "#cbab6d",
             },
           ]);
@@ -375,10 +431,25 @@ export const DashboardHariIni = () => {
     } finally {
       setIsLoadingDashboard(false);
     }
-  }, []);
+  }, [numericUserId]);
 
   useEffect(() => {
     loadDashboardData();
+    const handleDashboardRefresh = () => loadDashboardData();
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === "visible") loadDashboardData();
+    };
+    window.addEventListener("fitbite-dashboard-refresh", handleDashboardRefresh);
+    window.addEventListener("focus", handleDashboardRefresh);
+    document.addEventListener("visibilitychange", handleVisibilityRefresh);
+    return () => {
+      window.removeEventListener(
+        "fitbite-dashboard-refresh",
+        handleDashboardRefresh,
+      );
+      window.removeEventListener("focus", handleDashboardRefresh);
+      document.removeEventListener("visibilitychange", handleVisibilityRefresh);
+    };
   }, [loadDashboardData]);
 
   const waterTarget = apiTargetAir ?? baseWater;
@@ -425,12 +496,15 @@ export const DashboardHariIni = () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id_user: 1,
+          id_user: numericUserId,
+          tanggal: new Date().toLocaleDateString("en-CA"),
           waktu: timeStr,
           jumlah_ml: amount,
           catatan: "Air Putih (Dashboard)",
         }),
       });
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
+      await loadDashboardData();
     } catch {
       // Backend offline fallback
     }
@@ -493,8 +567,12 @@ export const DashboardHariIni = () => {
         target: 100,
         color: "#167653",
       };
-      const actual = Number(item.actual ?? item.aktual ?? 0);
-      const target = Number(item.target ?? fallback.target ?? 100);
+      const actual = Number(
+        item.actual ?? item.aktual_g ?? item.aktual ?? 0,
+      );
+      const target = Number(
+        item.target ?? item.target_g ?? fallback.target ?? 100,
+      );
       return {
         name: item.name ?? item.nama ?? fallback.name,
         actual,
@@ -505,8 +583,37 @@ export const DashboardHariIni = () => {
     });
   }, [apiNutrients]);
 
-  const handleSaveMeal = (newMeal) => {
-    setMealList((previous) => [...previous, newMeal]);
+  const handleSaveMeal = async (newMeal) => {
+    const slotMap = {
+      Pagi: "Sarapan",
+      Siang: "Makan siang",
+      Malam: "Makan malam",
+      Camilan: "Camilan",
+    };
+    try {
+      await fetch("http://localhost:8000/api/food-logs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id_user: numericUserId,
+          id_catalog: null,
+          tanggal: new Date().toLocaleDateString("en-CA"),
+          slot_makan: slotMap[newMeal.time] || "Camilan",
+          metode_input: "quick_add",
+          nama_makanan: newMeal.name,
+          jumlah_porsi: 1,
+          basis_gram: 100,
+          kalori_per_100g: Number(newMeal.calories),
+          protein_per_100g: 0,
+          karbo_per_100g: 0,
+          lemak_per_100g: 0,
+        }),
+      });
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
+      await loadDashboardData();
+    } catch {
+      setMealList((previous) => [...previous, newMeal]);
+    }
   };
 
   return (
@@ -574,6 +681,30 @@ export const DashboardHariIni = () => {
               </button>
             </div>
           </section>
+
+          {!isLoadingDashboard && isEmptyState && (
+            <section
+              role="status"
+              className="flex flex-col items-start justify-between gap-3 rounded-[16px] border border-[#ebd8b7] bg-[#faefd9] px-5 py-4 text-[#945d1b] sm:flex-row sm:items-center"
+            >
+              <div>
+                <p className="text-[13px] font-bold text-[#203d32]">
+                  {emptyMessage || "Belum ada catatan hari ini. Start logging!"}
+                </p>
+                <p className="mt-0.5 text-xs text-[#7a5520]">
+                  Mulai catat makanan, aktivitas fisik, atau minum air agar
+                  ringkasan nutrisi harianmu terpantau.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate("/jurnal-makanan")}
+                className="shrink-0 rounded-[10px] bg-[#167653] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#126244]"
+              >
+                Start logging!
+              </button>
+            </section>
+          )}
 
           <section className="flex flex-col gap-4 rounded-[16px] bg-[#eaf3e9] px-5 py-4 lg:flex-row lg:items-center lg:gap-5">
             <div className="flex shrink-0 items-center gap-3">
@@ -769,7 +900,8 @@ export const DashboardHariIni = () => {
                         {nutrient.name}
                       </strong>
                       <span className="whitespace-nowrap text-[11px] text-[#728078]">
-                        {nutrient.actual} / {nutrient.target} g (
+                        {formatGram(nutrient.actual)} /{" "}
+                        {formatGram(nutrient.target)} g (
                         {Math.round(nutrient.percent)}%)
                       </span>
                     </div>
@@ -823,6 +955,9 @@ export const DashboardHariIni = () => {
                 <p className="text-[11px] leading-[17px] text-[#728078]">
                   Dasar {baseWater.toLocaleString("id-ID")} ml (35 ml ×{" "}
                   {userWeight || 0} kg)
+                  {apiBonusAir > 0
+                    ? ` + bonus ${apiBonusAir.toLocaleString("id-ID")} ml`
+                    : ""}
                 </p>
                 <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#edf7f0] px-2 py-0.5 text-[10px] font-medium text-[#167653]">
                   <Sparkles size={11} /> Target otomatis

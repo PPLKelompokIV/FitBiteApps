@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useLocation } from "react-router-dom";
-import { getAuthUserInitials } from "../utils/auth";
+import { getAuthUser, getAuthUserInitials, getNumericUserId } from "../utils/auth";
 import {
   getCurrentBodyWeight,
   getCurrentWaterTarget,
@@ -134,7 +134,9 @@ const suggestions = [
 
 export const ActivityAndHydrationSection = (): ReactElement => {
   const location = useLocation();
-  const userInitials = getAuthUserInitials();
+  const authUser = getAuthUser();
+  const numericUserId = getNumericUserId(authUser);
+  const userInitials = getAuthUserInitials(authUser);
   const API_BASE = "http://127.0.0.1:8000/api/water-logs";
   const ACTIVITY_API_BASE = "http://127.0.0.1:8000/api/activity-logs";
   const ACTIVITY_CREATE_API_URL = "http://127.0.0.1:8000/api/activities/log";
@@ -253,7 +255,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     let isMounted = true;
     const now = new Date();
     const tanggal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    fetch(`${API_BASE}/1?tanggal=${tanggal}`)
+    fetch(`${API_BASE}/${numericUserId}?tanggal=${tanggal}`)
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) {
@@ -289,7 +291,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     let isMounted = true;
     const now = new Date();
     const tanggal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    fetch(`${ACTIVITY_API_BASE}/1?tanggal=${tanggal}`)
+    fetch(`${ACTIVITY_API_BASE}/${numericUserId}?tanggal=${tanggal}`)
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) {
@@ -331,7 +333,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id_user: 1,
+          id_user: numericUserId,
           tanggal: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
           waktu: time,
           jumlah_ml: amount,
@@ -346,6 +348,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       updateHistoryAndStorage(
         updated.map((item) => (item.id === tempId ? savedDrink : item))
       );
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
     } catch (error: unknown) {
       updateHistoryAndStorage(history);
       setWaterError(
@@ -538,7 +541,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id_user: 1,
+          id_user: numericUserId,
           tanggal: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
           nama_aktivitas: selectedActivity,
           durasi_menit: durationToSave,
@@ -562,6 +565,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         sortActivityHistory([...current, activity])
       );
       setSaved(true);
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
 
       try {
         const storageKey = `fitbite_activity_logs_${activity.tanggal}`;
@@ -644,6 +648,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
           );
         }
       }
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
     } catch (error: unknown) {
       setActivityError(
         error instanceof Error ? error.message : "Gagal menghapus aktivitas."
@@ -697,6 +702,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         )
       );
       setEditingActivity(null);
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
     } catch (error: unknown) {
       setActivityError(
         error instanceof Error ? error.message : "Gagal memperbarui aktivitas."

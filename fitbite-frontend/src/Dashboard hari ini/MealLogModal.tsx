@@ -50,6 +50,19 @@ export const MealLogModal = ({ isOpen, onClose, onSave }: MealLogModalProps) => 
               required 
             />
           </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700">Waktu makan</label>
+            <select
+              value={time}
+              onChange={(event) => setTime(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#e1e7df] p-2 text-sm outline-none focus:border-[#167653]"
+            >
+              <option value="Pagi">Sarapan</option>
+              <option value="Siang">Makan Siang</option>
+              <option value="Malam">Makan Malam</option>
+              <option value="Camilan">Snack</option>
+            </select>
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <button 
               type="button" 

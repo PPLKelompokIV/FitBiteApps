@@ -27,6 +27,7 @@ import {
   getAuthUser,
   getAuthUserInitials,
   getAuthUserName,
+  getNumericUserId,
 } from "../utils/auth";
 import { subscribeBrowserPush } from "../utils/webPush";
 import {
@@ -110,40 +111,6 @@ const defaultReminders: Reminder[] = [
     title: "Evaluasi malam",
     description: "Laporan tersedia setiap hari pukul 20.00.",
     time: "20.00",
-  },
-];
-
-const fallbackNotifications: NotificationItem[] = [
-  {
-    id_notification: 1,
-    id_user: 1,
-    kategori: "minum_air",
-    judul: "Seteguk lagi sore ini?",
-    pesan:
-      "Air hari ini 1.750 ml. Pengingat berikutnya pukul 19.00; masih ada 890 ml menuju target.",
-    waktu_kirim: "Hari ini • 18.25 WIB",
-    tautan_tujuan: "/aktivitas-hidrasi",
-    sudah_dibaca: false,
-  },
-  {
-    id_notification: 2,
-    id_user: 1,
-    kategori: "body_check",
-    judul: "Body Check pagi tersimpan",
-    pesan: "Target hari ini siap • 19 Okt, 06.48 WIB",
-    waktu_kirim: "19 Okt • 06.48 WIB",
-    tautan_tujuan: "/bodycheckpagi",
-    sudah_dibaca: true,
-  },
-  {
-    id_notification: 3,
-    id_user: 1,
-    kategori: "evaluasi_malam",
-    judul: "Evaluasi Minggu siap dilihat",
-    pesan: "Lihat kembali kebiasaanmu • 18 Okt, 20.00 WIB",
-    waktu_kirim: "18 Okt • 20.00 WIB",
-    tautan_tujuan: "/jurnal-evaluasi",
-    sudah_dibaca: true,
   },
 ];
 
@@ -233,6 +200,7 @@ export const ProfileAndReminderSettingsSection = () => {
   const activeUserId = (
     authUser as { id_user?: number | string } | null
   )?.id_user;
+  const numericUserId = getNumericUserId(authUser);
   const userInitials = getAuthUserInitials(authUser);
   const bellDropdownRef = useRef<HTMLDivElement | null>(null);
   const triggeredRemindersRef = useRef<Set<string>>(new Set());
@@ -283,7 +251,7 @@ export const ProfileAndReminderSettingsSection = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [numericUserId]);
 
   const calorieTargets = useMemo(() => {
     if (
@@ -401,7 +369,7 @@ export const ProfileAndReminderSettingsSection = () => {
 
   // State Notifikasi In-App (FIT-53, FIT-54, FIT-55, FIT-56)
   const [notifications, setNotifications] = useState<NotificationItem[]>(
-    fallbackNotifications
+    []
   );
   const [isBellDropdownOpen, setIsBellDropdownOpen] = useState(false);
 
@@ -473,7 +441,7 @@ export const ProfileAndReminderSettingsSection = () => {
   useEffect(() => {
     const fetchSavedReminders = async () => {
       try {
-        const response = await fetch("http://127.0.0.1:8000/api/reminders/1");
+        const response = await fetch(`http://127.0.0.1:8000/api/reminders/${numericUserId}`);
         const resData = await response.json();
 
         const dataList = Array.isArray(resData) ? resData : resData.data || [];
@@ -507,13 +475,13 @@ export const ProfileAndReminderSettingsSection = () => {
     };
 
     fetchSavedReminders();
-  }, []);
+  }, [numericUserId]);
 
-  // 3. FIT-55: Ambil daftar notifikasi dari endpoint GET /api/notifications/1
-  const fetchNotifications = async (autoSeed = true) => {
+  // 3. FIT-55: Ambil daftar notifikasi milik pengguna aktif
+  const fetchNotifications = async (autoSeed = false) => {
     try {
       const response = await fetch(
-        `http://127.0.0.1:8000/api/notifications/1?auto_seed=${autoSeed}`
+        `http://127.0.0.1:8000/api/notifications/${numericUserId}?auto_seed=${autoSeed}`
       );
       if (response.ok) {
         const resData = await response.json();
@@ -527,8 +495,8 @@ export const ProfileAndReminderSettingsSection = () => {
   };
 
   useEffect(() => {
-    fetchNotifications(true);
-  }, []);
+    fetchNotifications(false);
+  }, [numericUserId]);
 
   // 4. Scheduler Real-Time saat tab terbuka dengan proteksi anti-duplikat & soundtrack
   useEffect(() => {
@@ -584,7 +552,7 @@ export const ProfileAndReminderSettingsSection = () => {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  id_user: 1,
+                  id_user: numericUserId,
                   kategori: item.key,
                   waktu_jadwal: item.time,
                 }),
@@ -697,7 +665,7 @@ export const ProfileAndReminderSettingsSection = () => {
     );
 
     try {
-      await fetch("http://127.0.0.1:8000/api/notifications/user/1/read-all", {
+      await fetch(`http://127.0.0.1:8000/api/notifications/user/${numericUserId}/read-all`, {
         method: "PATCH",
       });
     } catch (err) {
@@ -715,7 +683,7 @@ export const ProfileAndReminderSettingsSection = () => {
   const handleClearNotifications = async () => {
     setNotifications([]);
     try {
-      await fetch("http://127.0.0.1:8000/api/notifications/user/1/clear", {
+      await fetch(`http://127.0.0.1:8000/api/notifications/user/${numericUserId}/clear`, {
         method: "DELETE",
       });
     } catch {
@@ -732,20 +700,20 @@ export const ProfileAndReminderSettingsSection = () => {
 
     try {
       const res = await fetch(
-        "http://127.0.0.1:8000/api/notifications/user/1/reset",
+        `http://127.0.0.1:8000/api/notifications/user/${numericUserId}/reset`,
         {
           method: "POST",
         }
       );
       if (res.ok) {
         const resData = await res.json();
-        setNotifications(resData.data || fallbackNotifications);
+        setNotifications(resData.data || []);
         return;
       }
     } catch {
       // Fallback
     }
-    setNotifications(fallbackNotifications);
+    setNotifications([]);
   };
 
   // Helper ikon berdasarkan kategori notifikasi
@@ -832,7 +800,7 @@ export const ProfileAndReminderSettingsSection = () => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          id_user: 1,
+          id_user: numericUserId,
           jadwal: payloadJadwal,
         }),
       });
