@@ -19,17 +19,11 @@ from app.database import Base, engine, get_db
 from app.routers import (
     activity_logs,
     admin_foods,
-<<<<<<< HEAD
-    activity_logs,
-    body_check,
-    dashboard,
-=======
     admin_users,
     auth,
     body_check,
     calorie_targets,
     daily_logs,
->>>>>>> origin/main
     evaluations,
     food_logs,
     foods,
@@ -87,25 +81,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="FitBite API", lifespan=lifespan)
 
-<<<<<<< HEAD
-for router_module in (
-    admin_foods,
-    activity_logs,
-    body_check,
-    evaluations,
-    food_logs,
-    notifications,
-    reminders,
-    water_logs,
-):
-    app.include_router(router_module.router)
-
-app.include_router(dashboard.router, prefix="/api")
-
-# Izinkan komunikasi dari Frontend (5173) & Node.js (5000)
-=======
 # Izinkan komunikasi dari frontend Vite (5173/5174) & Node.js (5000)
->>>>>>> origin/main
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

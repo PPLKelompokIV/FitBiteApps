@@ -90,28 +90,6 @@ function AccessDeniedToast() {
 
 function App() {
   return (
-<<<<<<< HEAD
-    <Routes>
-      <Route path="/" element={<Masuk />} />
-      <Route path="/login" element={<Masuk />} />
-      <Route path="/register" element={<Daftar />} />
-      <Route path="/dashboard-hari-ini" element={<DashboardHariIni />} />
-      <Route path="/aktivitas-hidrasi" element={<AktivitasHidrasi />} />
-      <Route path="/body-check-pagi" element={<BodyCheckPagi />} />
-      <Route path="/bodycheckpagi" element={<BodyCheckPagi />} />
-      <Route path="/foto-ai" element={<FotoAiTinjauHasil />} />
-      <Route path="/admin/pantau" element={<AdminPantauAkun />} />
-      <Route path="/admin/pengelolaan" element={<AdminPengelolaan />} />
-      <Route path="/admin/aktivitas" element={<ActivitiesPage />} />
-      <Route path="/profil-pengingat" element={<ProfilPengingat />} />
-      <Route path="/jurnal-makanan" element={<JurnalMakanan />} />
-      <Route path="/jurnal-evaluasi" element={<JurnalEvaluasi />} />
-      <Route path="/evaluasi-harian" element={<JurnalEvaluasi />} />
-      
-      {/* Route Baru untuk Profil Kesehatan */}
-      <Route path="/profil-kesehatan" element={<HealthProfileSetup />} />
-    </Routes>
-=======
     <>
       <AccessDeniedToast />
       <Routes>
@@ -207,7 +185,7 @@ function App() {
             </ProtectedRoute>
           }
         />
-        <Route
+        <Routezzz
           path="/admin/users"
           element={
             <ProtectedRoute requiredRole="admin">
@@ -236,7 +214,6 @@ function App() {
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </>
->>>>>>> origin/main
   );
 }
 
