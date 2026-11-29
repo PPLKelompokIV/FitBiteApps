@@ -2,7 +2,7 @@ from sqlalchemy import Column, Integer, String, Float, Date
 from app.database import Base
 
 class FoodLog(Base):
-    __tablename__ = "food_log"
+    __tablename__ = "food_logs"
 
     id_food_log = Column(Integer, primary_key=True, index=True, autoincrement=True)
     id_user = Column(Integer, nullable=False, index=True)
