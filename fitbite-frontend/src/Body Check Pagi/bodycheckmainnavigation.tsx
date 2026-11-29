@@ -1,5 +1,12 @@
 import type { ReactElement } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import {
+  getAuthUser,
+  getAuthUserFirstName,
+  getAuthUserInitials,
+  getAuthUserName,
+  logout,
+} from "../utils/auth";
 import {
   LayoutGrid,
   Sun,
@@ -64,16 +71,18 @@ const navigationItems: NavigationItem[] = [
   { label: "Jurnal makanan", icon: Utensils, to: "/jurnal-makanan" },
   { label: "Aktivitas & hidrasi", icon: Activity, to: "/aktivitas-hidrasi" },
   { label: "Jurnal & evaluasi", icon: CalendarCheck, to: "/jurnal-evaluasi" },
-  { label: "Progres", icon: TrendingUp },
+  { label: "Progres", icon: TrendingUp, to: "/progres" },
   { label: "Profil & pengingat", icon: SlidersHorizontal, to: "/profil-pengingat" },
 ];
 
 export const BodyCheckSidebar = (): ReactElement => {
   const location = useLocation();
+  const navigate = useNavigate();
+  const authUser = getAuthUser();
 
   return (
     <aside
-      className="sticky top-0 flex h-screen w-[216px] shrink-0 flex-col items-start justify-between self-stretch border-r border-[#e1e7df] bg-white px-[18px] py-[28px] overflow-y-auto"
+      className="sticky top-0 flex h-screen w-[216px] shrink-0 flex-col items-start justify-between self-stretch border-r border-[#e1e7df] bg-white px-[18px] py-[28px]"
       aria-label="Navigasi FitBite"
     >
       <div className="flex w-full flex-col items-start gap-[30px]">
@@ -169,15 +178,18 @@ export const BodyCheckSidebar = (): ReactElement => {
           </div>
           <div className="flex min-w-0 flex-1 flex-col items-start">
             <div className="w-full truncate text-[13px] font-semibold leading-[18px] text-[#203d32]">
-              Nadia Putri
+              {getAuthUserName(authUser)}
             </div>
             <div className="text-[11px] font-normal leading-[16px] text-[#728078]">
-              Anggota FitBite
+              {authUser?.role === "admin"
+                ? "Administrator FitBite"
+                : "Anggota FitBite"}
             </div>
           </div>
         </div>
         <button
           type="button"
+          onClick={() => logout(navigate)}
           className="inline-flex items-center gap-1 text-[11px] font-normal leading-[16.5px] text-[#728078] transition-colors hover:text-[#203d32]"
         >
           <span>Keluar dari akun</span>
@@ -193,6 +205,8 @@ export const BodyCheckSidebar = (): ReactElement => {
 // ==========================================
 
 export const BodyCheckHeader = (): ReactElement => {
+  const authUser = getAuthUser();
+
   return (
     <header className="sticky top-0 z-10 flex h-[72px] w-full shrink-0 items-center justify-between border-b border-[#e1e7df] bg-[#f6f7f2] px-9">
       {/* Breadcrumb */}
@@ -222,7 +236,9 @@ export const BodyCheckHeader = (): ReactElement => {
         </button>
 
         <div className="flex h-[32px] w-[32px] items-center justify-center rounded-full bg-[#dcebb2]">
-          <span className="text-[11px] font-bold text-[#203d32]">NP</span>
+          <span className="text-[11px] font-bold text-[#203d32]">
+            {getAuthUserInitials(authUser)}
+          </span>
         </div>
       </div>
     </header>
@@ -238,6 +254,8 @@ interface BodyCheckBannerProps {
 }
 
 export const BodyCheckBanner = ({ isSaved }: BodyCheckBannerProps): ReactElement => {
+  const firstName = getAuthUserFirstName();
+
   return (
     <div>
       {/* Title Section */}
@@ -246,7 +264,11 @@ export const BodyCheckBanner = ({ isSaved }: BodyCheckBannerProps): ReactElement
           BODY CHECK PAGI
         </span>
         <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-[#143d30] sm:text-[28px]">
-          Selamat pagi, Nadia <span className="text-xl sm:text-2xl">☀️</span>
+          Selamat pagi, {firstName}{" "}
+          <Sun
+            aria-hidden="true"
+            className="h-10 w-10 text-amber-400 sm:h-11 sm:w-11"
+          />
         </h1>
         <p className="mt-1 text-xs text-[#7a8c82]">
           Senin, 19 Oktober 2026 • 06.45 WIB •{" "}
@@ -507,14 +529,16 @@ export const BodyCheckOverviewSection = ({
   overview: BodyCheckOverviewData | null;
   weight: string;
 }): ReactElement => {
-  const calories = overview ? overview.calories : 1700;
-  const protein = overview ? overview.protein : 100;
-  const carbs = overview ? overview.carbs : 190;
-  const fat = overview ? overview.fat : 60;
-  const bmr = overview ? overview.bmr : 1319;
-  const tdee = overview ? overview.tdee : 2000;
-  const waterMl = overview ? overview.water_ml : 2240;
-  const waterFormula = overview ? overview.water_formula : `35 ml × ${weight} kg`;
+  const calories = overview?.calories;
+  const protein = overview?.protein;
+  const carbs = overview?.carbs;
+  const fat = overview?.fat;
+  const bmr = overview?.bmr;
+  const tdee = overview?.tdee;
+  const waterMl = overview?.water_ml;
+  const waterFormula =
+    overview?.water_formula ||
+    (weight ? `35 ml × ${weight} kg` : "Menunggu data berat badan");
 
   return (
     <div className="space-y-4 lg:col-span-4">
@@ -533,7 +557,9 @@ export const BodyCheckOverviewSection = ({
 
         <div className="mt-2 flex items-baseline">
           <span className="text-4xl font-extrabold tracking-tight text-white">
-            {calories.toLocaleString("id-ID")}
+            {calories
+              ? calories.toLocaleString("id-ID")
+              : "Memuat"}
           </span>
           <span className="ml-1.5 text-sm font-medium text-[#9ae4c0]">
             kkal
@@ -546,15 +572,21 @@ export const BodyCheckOverviewSection = ({
         <div className="mt-5 grid grid-cols-3 gap-2 pt-2">
           <div>
             <span className="text-xs text-[#8cbda8]">Protein</span>
-            <p className="mt-0.5 text-sm font-bold text-white">{protein} g</p>
+            <p className="mt-0.5 text-sm font-bold text-white">
+              {protein === undefined ? "—" : `${protein} g`}
+            </p>
           </div>
           <div>
             <span className="text-xs text-[#8cbda8]">Karbo</span>
-            <p className="mt-0.5 text-sm font-bold text-white">{carbs} g</p>
+            <p className="mt-0.5 text-sm font-bold text-white">
+              {carbs === undefined ? "—" : `${carbs} g`}
+            </p>
           </div>
           <div>
             <span className="text-xs text-[#8cbda8]">Lemak</span>
-            <p className="mt-0.5 text-sm font-bold text-white">{fat} g</p>
+            <p className="mt-0.5 text-sm font-bold text-white">
+              {fat === undefined ? "—" : `${fat} g`}
+            </p>
           </div>
         </div>
       </div>
@@ -572,7 +604,7 @@ export const BodyCheckOverviewSection = ({
               <p className="text-[11px] text-[#809187]">Mifflin–St Jeor</p>
             </div>
             <span className="shrink-0 whitespace-nowrap text-xs font-bold text-[#183d30] sm:text-sm">
-              {bmr.toLocaleString("id-ID")} kkal
+              {bmr ? `${bmr.toLocaleString("id-ID")} kkal` : "—"}
             </span>
           </div>
 
@@ -586,7 +618,7 @@ export const BodyCheckOverviewSection = ({
               </p>
             </div>
             <span className="shrink-0 whitespace-nowrap text-xs font-bold text-[#183d30] sm:text-sm">
-              {tdee.toLocaleString("id-ID")} kkal
+              {tdee ? `${tdee.toLocaleString("id-ID")} kkal` : "—"}
             </span>
           </div>
 
@@ -598,7 +630,7 @@ export const BodyCheckOverviewSection = ({
               <p className="text-[11px] text-[#809187]">{waterFormula}</p>
             </div>
             <span className="shrink-0 whitespace-nowrap text-xs font-bold text-[#183d30] sm:text-sm">
-              {waterMl.toLocaleString("id-ID")} ml
+              {waterMl ? `${waterMl.toLocaleString("id-ID")} ml` : "—"}
             </span>
           </div>
         </div>
