@@ -8,19 +8,13 @@ load_dotenv()
 
 SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL")
 if not SQLALCHEMY_DATABASE_URL:
-    # Fallback aman ke SQLite lokal jika DATABASE_URL PostgreSQL belum dikonfigurasi
-    SQLALCHEMY_DATABASE_URL = "sqlite:///./fitbite.db"
-
-if SQLALCHEMY_DATABASE_URL.startswith("sqlite"):
-    connect_args = {"check_same_thread": False}
-elif "postgresql" in SQLALCHEMY_DATABASE_URL:
-    connect_args = {"connect_timeout": 2}
-else:
-    connect_args = {}
+    raise RuntimeError("DATABASE_URL must be set to a PostgreSQL connection URL.")
+if not SQLALCHEMY_DATABASE_URL.startswith(("postgresql://", "postgresql+")):
+    raise ValueError("DATABASE_URL must use PostgreSQL.")
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
-    connect_args=connect_args,
+    connect_args={"connect_timeout": 2},
 )
 
 SessionLocal = sessionmaker(
