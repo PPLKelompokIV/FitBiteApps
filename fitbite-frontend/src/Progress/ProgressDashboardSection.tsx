@@ -1,4 +1,9 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
+import {
+  getCurrentBodyWeight,
+  loadHealthProfile,
+  type HealthProfile,
+} from "../utils/healthProfile";
 import areaTrenBerat from "./area-tren-berat.svg";
 import batangEnergi from "./batang-energi.svg";
 import garisTrenBerat from "./garis-tren-berat.svg";
@@ -19,14 +24,7 @@ type Metric = {
   highlighted?: boolean;
 };
 
-const metrics: Metric[] = [
-  {
-    label: "Berat terakhir",
-    value: "64,0 kg",
-    detail: "−0,8 kg dari awal 64,8 kg",
-    icon: vector13,
-    highlighted: true,
-  },
+const staticMetrics: Metric[] = [
   {
     label: "Rerata asupan",
     value: "1.726 kkal",
@@ -68,6 +66,64 @@ const dates = ["6 Okt", "10 Okt", "14 Okt", "19 Okt*"];
 
 export const ProgressDashboardSection = (): ReactElement => {
   const [period, setPeriod] = useState("14 hari");
+  const [healthProfile, setHealthProfile] = useState<HealthProfile | null>(null);
+  const [profileError, setProfileError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    loadHealthProfile()
+      .then((profile) => {
+        if (active) setHealthProfile(profile);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setProfileError(
+            error instanceof Error ? error.message : "Profil kesehatan tidak dapat dimuat.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const currentWeight = getCurrentBodyWeight(healthProfile);
+  const initialWeight = healthProfile?.berat_badan_awal_kg ?? null;
+  const targetWeight = healthProfile?.target_berat_badan_kg ?? null;
+  const weightChange =
+    currentWeight !== null && initialWeight !== null
+      ? currentWeight - initialWeight
+      : null;
+  const goalProgress = useMemo(() => {
+    if (
+      currentWeight === null ||
+      initialWeight === null ||
+      targetWeight === null ||
+      targetWeight === initialWeight
+    ) {
+      return 0;
+    }
+    return Math.max(
+      0,
+      Math.min(
+        100,
+        ((currentWeight - initialWeight) / (targetWeight - initialWeight)) * 100,
+      ),
+    );
+  }, [currentWeight, initialWeight, targetWeight]);
+  const metrics: Metric[] = [
+    {
+      label: "Berat terakhir",
+      value: currentWeight ? `${currentWeight.toLocaleString("id-ID", { minimumFractionDigits: 1 })} kg` : "—",
+      detail:
+        weightChange === null
+          ? "Catat berat melalui Body Check pagi"
+          : `${weightChange > 0 ? "+" : ""}${weightChange.toLocaleString("id-ID", { minimumFractionDigits: 1 })} kg dari berat awal`,
+      icon: vector13,
+      highlighted: true,
+    },
+    ...staticMetrics,
+  ];
 
   return (
     <main className="flex min-h-screen flex-col items-start relative flex-1 grow bg-[#f8faf6]">
@@ -137,6 +193,11 @@ export const ProgressDashboardSection = (): ReactElement => {
             ))}
           </div>
         </div>
+        {profileError && (
+          <p role="alert" className="w-full text-sm text-red-600">
+            {profileError}
+          </p>
+        )}
         <div className="grid grid-cols-4 gap-[18px] self-stretch w-full">
           {metrics.map((metric) => (
             <article
@@ -199,7 +260,9 @@ export const ProgressDashboardSection = (): ReactElement => {
                 />
                 <span className="absolute top-[135px] right-0 w-2.5 h-2.5 bg-[#167653] rounded-full border-2 border-white" />
                 <span className="absolute top-[99px] right-8 px-2.5 py-[5px] bg-[#124b39] rounded-lg text-white text-[11px] leading-[16.5px]">
-                  64,0 kg
+                  {currentWeight
+                    ? `${currentWeight.toLocaleString("id-ID", { minimumFractionDigits: 1 })} kg`
+                    : "Belum ada data"}
                 </span>
                 <div className="absolute top-[211px] left-11 right-0 flex justify-between text-[#728078] text-[10px] leading-[15px]">
                   {dates.map((date) => (
@@ -223,7 +286,9 @@ export const ProgressDashboardSection = (): ReactElement => {
             </h2>
             <img className="w-[29px] h-[29px]" alt="" src={vector17} />
             <strong className="[font-family:'Inter-Bold',Helvetica] font-bold text-[#203d32] text-3xl leading-[45px]">
-              60,0 kg
+              {targetWeight
+                ? `${targetWeight.toLocaleString("id-ID", { minimumFractionDigits: 1 })} kg`
+                : "Belum diatur"}
             </strong>
             <span className="[font-family:'Inter-Regular',Helvetica] text-[#728078] text-xs leading-[18px]">
               Target yang kamu pilih
@@ -231,12 +296,17 @@ export const ProgressDashboardSection = (): ReactElement => {
             <div className="flex flex-col gap-2">
               <div className="flex justify-between text-xs leading-[18px]">
                 <strong className="font-medium text-[#203d32]">
-                  Perjalanan dari 64,8 kg
+                  {initialWeight
+                    ? `Perjalanan dari ${initialWeight.toLocaleString("id-ID", { minimumFractionDigits: 1 })} kg`
+                    : "Berat awal belum diatur"}
                 </strong>
-                <span className="text-[#728078]">17%</span>
+                <span className="text-[#728078]">{Math.round(goalProgress)}%</span>
               </div>
               <div className="h-[7px] bg-[#f0f3ec] rounded-[5px] overflow-hidden">
-                <div className="h-full w-[17%] bg-[#167653] rounded-[5px]" />
+                <div
+                  className="h-full bg-[#167653] rounded-[5px]"
+                  style={{ width: `${goalProgress}%` }}
+                />
               </div>
             </div>
             <div className="h-px bg-[#e1e7df]" />

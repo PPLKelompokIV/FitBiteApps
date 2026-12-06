@@ -101,6 +101,45 @@ def test_calculate_and_save_calorie_target(calorie_target_client):
     assert latest.json()["data"]["id_calorie_target"] == data["id_calorie_target"]
 
 
+def test_calorie_target_respects_profile_fitness_goal(calorie_target_client):
+    client, _ = calorie_target_client
+    response = client.post(
+        "/api/calorie-targets",
+        json={
+            "id_user": "goal-user",
+            "usia": 28,
+            "jenis_kelamin": "perempuan",
+            "tinggi_cm": 160,
+            "berat_kg": 64,
+            "tingkat_aktivitas": "ringan",
+            "tujuan_kebugaran": "maintain",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["data"]["sasaran_kalori_kcal_per_hari"] == 1840
+    assert response.json()["data"]["tujuan_kebugaran"] == "maintain"
+
+
+def test_gain_goal_rounds_calorie_target_to_nearest_ten(calorie_target_client):
+    client, _ = calorie_target_client
+    response = client.post(
+        "/api/calorie-targets",
+        json={
+            "id_user": "gain-user",
+            "usia": 28,
+            "jenis_kelamin": "perempuan",
+            "tinggi_cm": 160,
+            "berat_kg": 64,
+            "tingkat_aktivitas": "ringan",
+            "tujuan_kebugaran": "gain",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["data"]["sasaran_kalori_kcal_per_hari"] == 2030
+
+
 def test_calorie_target_rejects_invalid_profile(calorie_target_client):
     client, _ = calorie_target_client
     response = client.post(
@@ -194,8 +233,10 @@ def test_schema_migration_adds_and_backfills_calorie_target():
     ensure_calorie_target_schema(engine)
     with engine.connect() as connection:
         target = connection.exec_driver_sql(
-            "SELECT sasaran_kalori_kcal_per_hari FROM calorie_targets WHERE id_calorie_target = 1"
-        ).scalar_one()
+            "SELECT sasaran_kalori_kcal_per_hari, tujuan_kebugaran "
+            "FROM calorie_targets WHERE id_calorie_target = 1"
+        ).one()
 
-    assert target == 1560
+    assert target[0] == 1560
+    assert target[1] == "lose"
     engine.dispose()
