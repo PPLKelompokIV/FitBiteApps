@@ -16,6 +16,7 @@ def test_feature_routes_and_swagger_tags_are_registered():
     assert "/api/activities/recommendations" in paths
     assert "/api/menu-recommendations" in paths
     assert "/api/menu-recommendations/slot-allocations" in paths
+    assert "/api/menu-recommendations/log" in paths
     assert "/api/reminders/save" in paths
     assert "/api/body-check" in paths
     assert "/api/calorie-targets" in paths

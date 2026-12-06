@@ -267,3 +267,123 @@ def test_food_catalog_schema_seeds_without_overwriting_existing():
 
     assert nama == "Nasi Merah Organik"
     engine.dispose()
+
+
+def test_post_log_recommendation_from_catalog_saves_to_food_log_and_updates_quota(api):
+    target_date = "2026-12-06"
+    res = api.post(
+        "/api/menu-recommendations/log",
+        json={
+            "id_user": 1,
+            "tanggal": target_date,
+            "slot_makan": "Makan Siang",
+            "id_catalog": "a0000002-0000-0000-0000-000000000008",
+            "tdee_dinamis": 2000.0,
+        },
+    )
+
+    assert res.status_code == 201
+    body = res.json()
+    assert body["status"] == "success"
+    data = body["data"]
+    assert data["nama_makanan"] == "Ikan Nila Bakar"
+    assert data["metode_input"] == "rekomendasi"
+    assert data["slot_makan"] == "Makan siang"
+    assert data["kalori"] == 128.0
+    assert body["slot_aktif"]["terpakai_kalori_kkal"] == 128.0
+    assert body["slot_aktif"]["sisa_kuota_kalori_kkal"] == 572.0
+
+    with api.app.state.session_factory() as db:
+        saved_row = (
+            db.query(FoodLog)
+            .filter(FoodLog.id_food_log == data["id_food_log"])
+            .first()
+        )
+        assert saved_row is not None
+        assert saved_row.nama_makanan == "Ikan Nila Bakar"
+        assert saved_row.metode_input == "rekomendasi"
+
+
+def test_post_log_recommendation_scales_portion_and_normalizes_snack(api):
+    res = api.post(
+        "/api/menu-recommendations/log",
+        json={
+            "id_user": 1,
+            "tanggal": "2026-12-06",
+            "slot_makan": "Snack",
+            "id_catalog": "a0000005-0000-0000-0000-000000000002",
+            "jumlah_porsi": 1.5,
+            "tdee_dinamis": 2000.0,
+        },
+    )
+
+    assert res.status_code == 201
+    data = res.json()["data"]
+    assert data["slot_makan"] == "Camilan"
+    assert data["kalori"] == 150.0
+    assert data["estimasi_gram"] == 225.0
+    assert data["protein_g"] == 22.5
+
+
+def test_post_log_recommendation_fallback_without_catalog_id(api):
+    res = api.post(
+        "/api/menu-recommendations/log",
+        json={
+            "id_user": 1,
+            "tanggal": "2026-12-06",
+            "slot_makan": "Sarapan",
+            "nama_makanan": "Oatmeal & Pisang Spesial",
+            "kalori": 250.0,
+            "protein_g": 20.0,
+            "karbohidrat_g": 25.0,
+            "lemak_g": 8.0,
+            "berat_gram": 200.0,
+            "tdee_dinamis": 2000.0,
+        },
+    )
+
+    assert res.status_code == 201
+    data = res.json()["data"]
+    assert data["nama_makanan"] == "Oatmeal & Pisang Spesial"
+    assert data["slot_makan"] == "Sarapan"
+    assert data["kalori"] == 250.0
+    assert data["estimasi_gram"] == 200.0
+
+    with api.app.state.session_factory() as db:
+        saved_row = (
+            db.query(FoodLog)
+            .filter(FoodLog.id_food_log == data["id_food_log"])
+            .first()
+        )
+        assert saved_row is not None
+
+
+def test_post_log_recommendation_rejects_unknown_catalog_invalid_slot_or_portion(api):
+    res_not_found = api.post(
+        "/api/menu-recommendations/log",
+        json={
+            "slot_makan": "Sarapan",
+            "id_catalog": "00000000-0000-0000-0000-000000009999",
+        },
+    )
+    assert res_not_found.status_code == 404
+
+    res_bad_slot = api.post(
+        "/api/menu-recommendations/log",
+        json={
+            "slot_makan": "Tengah Malam",
+            "nama_makanan": "Menu Test",
+            "kalori": 100.0,
+        },
+    )
+    assert res_bad_slot.status_code == 422
+
+    res_bad_portion = api.post(
+        "/api/menu-recommendations/log",
+        json={
+            "slot_makan": "Sarapan",
+            "id_catalog": "a0000001-0000-0000-0000-000000000002",
+            "jumlah_porsi": 0,
+        },
+    )
+    assert res_bad_portion.status_code == 422

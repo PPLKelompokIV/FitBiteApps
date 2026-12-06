@@ -2,9 +2,7 @@ import { useState, useEffect, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { getAuthUserInitials } from "../utils/auth";
-import fotoHidangan from "../assets/foto-hidangan.png";
-import fotoHidangan2 from "../assets/foto-hidangan-2.png";
-import fotoHidangan3 from "../assets/foto-hidangan-3.png";
+import { resolveMenuImage } from "./menuImages";
 import {
   ChevronRight,
   ChevronDown,
@@ -419,6 +417,7 @@ function getDefaultMealsForDate(dateStr: string, todayStr: string): Meal[] {
 
 type MenuRecommendationItem = {
   id_catalog?: number;
+  catalogUuid?: string;
   title: string;
   category: string;
   servingLabel: string;
@@ -484,7 +483,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 39.0,
       fat: 1.8,
       tag: "Tinggi serat",
-      image: fotoHidangan,
+      image: resolveMenuImage("Oatmeal Matang", "Pokok"),
     },
     {
       id_catalog: 24,
@@ -497,7 +496,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 31.0,
       fat: 1.8,
       tag: "Tinggi protein",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Greek Yogurt Plain", "Camilan"),
     },
     {
       id_catalog: 5,
@@ -510,7 +509,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 34.6,
       fat: 7.7,
       tag: "Energi pagi stabil",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Roti Gandum Utuh", "Pokok"),
     },
     {
       id_catalog: 9,
@@ -523,7 +522,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 9.7,
       fat: 25.3,
       tag: "Kenyang lebih lama",
-      image: fotoHidangan,
+      image: resolveMenuImage("Telur Ayam Rebus", "Lauk"),
     },
   ],
   "Makan siang": [
@@ -538,7 +537,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 34.0,
       fat: 4.2,
       tag: "Rendah lemak",
-      image: fotoHidangan,
+      image: resolveMenuImage("Ikan Nila Bakar", "Lauk"),
     },
     {
       id_catalog: 13,
@@ -551,7 +550,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 32.0,
       fat: 14.0,
       tag: "Kaya serat",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Gado-gado Tahu Kukus", "Sayur"),
     },
     {
       id_catalog: 8,
@@ -564,7 +563,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 31.4,
       fat: 9.1,
       tag: "Makro seimbang",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Dada Ayam Panggang", "Lauk"),
     },
     {
       id_catalog: 15,
@@ -577,7 +576,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 45.0,
       fat: 11.0,
       tag: "Padat nutrisi",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Pepes Ikan Salmon", "Lauk"),
     },
   ],
   "Makan malam": [
@@ -592,7 +591,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 8.5,
       fat: 3.1,
       tag: "Rendah kalori",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Ikan Nila Bakar", "Lauk"),
     },
     {
       id_catalog: 13,
@@ -605,7 +604,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 18.9,
       fat: 10.0,
       tag: "Ramah pencernaan",
-      image: fotoHidangan,
+      image: resolveMenuImage("Tahu Putih Kukus", "Lauk"),
     },
     {
       id_catalog: 7,
@@ -618,7 +617,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 10.0,
       fat: 7.6,
       tag: "Tinggi protein",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Dada Ayam Rebus", "Lauk"),
     },
     {
       id_catalog: 4,
@@ -631,7 +630,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 30.0,
       fat: 12.0,
       tag: "Hangat & nyaman",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Soto Ayam Bening", "Lauk"),
     },
   ],
   Camilan: [
@@ -646,7 +645,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 6.0,
       fat: 1.5,
       tag: "Tinggi protein",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Greek Yogurt Plain Low Fat", "Camilan"),
     },
     {
       id_catalog: 25,
@@ -659,7 +658,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 10.0,
       fat: 5.0,
       tag: "Kaya serat",
-      image: fotoHidangan,
+      image: resolveMenuImage("Edamame Rebus", "Camilan"),
     },
     {
       id_catalog: 19,
@@ -672,7 +671,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 30.4,
       fat: 0.6,
       tag: "Segar & ringan",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Pepaya Potong", "Buah"),
     },
     {
       id_catalog: 23,
@@ -685,7 +684,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 6.0,
       fat: 15.0,
       tag: "Lemak sehat",
-      image: fotoHidangan,
+      image: resolveMenuImage("Almond Panggang Tanpa Garam", "Camilan"),
     },
   ],
 };
@@ -1118,6 +1117,9 @@ function Field({
 
 function AddFoodPanel({
   onSubmitFoodLog,
+  onLogRecommendation,
+  loggingMenuKey,
+  justLoggedMenuKey,
   savingLoading,
   mealsList,
   dailyTargetCal = 1958,
@@ -1136,6 +1138,13 @@ function AddFoodPanel({
     fatPer100g: number;
     customDetail?: string;
   }) => Promise<boolean>;
+  onLogRecommendation: (
+    slotName: string,
+    menu: MenuRecommendationItem,
+    cardKey: string
+  ) => Promise<boolean>;
+  loggingMenuKey: string | null;
+  justLoggedMenuKey: string | null;
   savingLoading: boolean;
   mealsList: Meal[];
   dailyTargetCal?: number;
@@ -1513,7 +1522,11 @@ function AddFoodPanel({
                 data-testid="daftar-kartu-saran-menu-tab"
                 className="flex w-full flex-col gap-2.5"
               >
-                {slotInfo.menus.map((menu) => (
+                {slotInfo.menus.map((menu) => {
+                  const cardKey = `tab-${activeMeal}-${menu.title}`;
+                  const isLoggingThis = loggingMenuKey === cardKey;
+                  const isLoggedThis = justLoggedMenuKey === cardKey;
+                  return (
                   <article
                     key={`${activeMeal}-${menu.title}`}
                     data-testid="kartu-saran-menu-tab"
@@ -1567,35 +1580,48 @@ function AddFoodPanel({
                     </div>
                     <button
                       type="button"
-                      disabled={savingLoading}
+                      data-testid="btn-pilih-catat-rekomendasi-tab"
+                      aria-label={`Pilih & Catat ${menu.title} ke Jurnal (${activeMeal})`}
+                      disabled={savingLoading || isLoggingThis}
                       onClick={async () => {
                         setNotice("");
-                        const ok = await onSubmitFoodLog({
-                          slotName: activeMeal,
-                          method: "katalog",
-                          id_catalog: menu.id_catalog,
-                          name: menu.title,
-                          portionMultiplier: 1,
-                          baseGram: menu.gram,
-                          calPer100g: menu.cal,
-                          protPer100g: menu.prot,
-                          carbPer100g: menu.carb,
-                          fatPer100g: menu.fat,
-                          customDetail: `${menu.servingLabel} • ${menu.gram} g`,
-                        });
+                        const ok = await onLogRecommendation(
+                          activeMeal,
+                          menu,
+                          cardKey
+                        );
                         if (ok) {
                           setNotice(
-                            `✓ ${menu.title} (${menu.cal} kkal) berhasil dicatat ke ${activeMeal}!`
+                            `✓ ${menu.title} (${menu.cal} kkal) berhasil disimpan ke food_log (${activeMeal})!`
                           );
                         }
                       }}
-                      className={`flex min-h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[#167653] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 cursor-pointer ${semiboldClass}`}
+                      className={`flex min-h-8 w-full items-center justify-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-white transition-colors disabled:opacity-60 cursor-pointer ${
+                        isLoggedThis
+                          ? "bg-[#125f43]"
+                          : "bg-[#167653] hover:bg-[#125f43]"
+                      } ${semiboldClass}`}
                     >
-                      <Plus className="h-3.5 w-3.5 shrink-0" />
-                      <span>Pilih &amp; catat ke {activeMeal}</span>
+                      {isLoggingThis ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                          <span>Menyimpan...</span>
+                        </>
+                      ) : isLoggedThis ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 shrink-0" />
+                          <span>Tercatat ke Jurnal</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="h-3.5 w-3.5 shrink-0" />
+                          <span>Pilih &amp; Catat ke Jurnal</span>
+                        </>
+                      )}
                     </button>
                   </article>
-                ))}
+                  );
+                })}
               </div>
             </div>
           );
@@ -2237,6 +2263,10 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   const [apiMenusBySlot, setApiMenusBySlot] = useState<
     Record<string, MenuRecommendationItem[]> | undefined
   >(undefined);
+  const [loggingMenuKey, setLoggingMenuKey] = useState<string | null>(null);
+  const [justLoggedMenuKey, setJustLoggedMenuKey] = useState<string | null>(
+    null
+  );
 
   const [dailySummary, setDailySummary] = useState({
     totalCalories: "0 kkal",
@@ -2276,7 +2306,6 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   };
 
   useEffect(() => {
-    const thumbImages = [fotoHidangan, fotoHidangan2, fotoHidangan3];
     axios
       .get(
         `http://127.0.0.1:8000/api/menu-recommendations?id_user=1&tanggal=${selectedDate}&slot_makan=Makan%20siang`
@@ -2287,6 +2316,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         const tdeeVal = Number(data.tdee_dinamis_kkal);
         if (Number.isFinite(tdeeVal) && tdeeVal > 0) {
           setApiTdeeDinamis(tdeeVal);
+          updateSummaryFromMeals(mealsList, tdeeVal);
         }
         if (
           data.rekomendasi_per_slot &&
@@ -2296,12 +2326,17 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           Object.entries(data.rekomendasi_per_slot).forEach(
             ([slotKey, items]: [string, any]) => {
               if (Array.isArray(items)) {
-                mapped[slotKey] = items.map((it: any, idx: number) => {
+                mapped[slotKey] = items.map((it: any) => {
                   const numId = Number(it.id_catalog);
+                  const menuName = String(it.nama_makanan);
+                  const menuCategory = String(it.kategori);
                   return {
                     id_catalog: Number.isInteger(numId) ? numId : undefined,
-                    title: String(it.nama_makanan),
-                    category: String(it.kategori),
+                    catalogUuid: it.id_catalog
+                      ? String(it.id_catalog)
+                      : undefined,
+                    title: menuName,
+                    category: menuCategory,
                     servingLabel: String(
                       it.ukuran_sajian || `${Math.round(Number(it.berat_gram) || 100)} g`
                     ),
@@ -2311,7 +2346,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
                     carb: Number(it.karbohidrat_g) || 0,
                     fat: Number(it.lemak_g) || 0,
                     tag: String(it.label_gizi || "Menu sehat"),
-                    image: thumbImages[idx % thumbImages.length],
+                    image: resolveMenuImage(menuName, menuCategory),
                   };
                 });
               }
@@ -2480,6 +2515,83 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       showToast("Gagal Menyimpan Makanan", String(errMsg), "error");
       return false;
     } finally {
+      setSavingLoading(false);
+    }
+  };
+
+  const handleLogRecommendedMenu = async (
+    slotName: string,
+    menu: MenuRecommendationItem,
+    cardKey: string
+  ): Promise<boolean> => {
+    setLoggingMenuKey(cardKey);
+    setSavingLoading(true);
+    try {
+      const response = await axios.post(
+        "http://127.0.0.1:8000/api/menu-recommendations/log",
+        {
+          id_user: 1,
+          tanggal: selectedDate,
+          slot_makan: slotName,
+          id_catalog: menu.catalogUuid ?? null,
+          nama_makanan: menu.title,
+          jumlah_porsi: 1,
+          berat_gram: menu.gram,
+          kalori: menu.cal,
+          protein_g: menu.prot,
+          karbohidrat_g: menu.carb,
+          lemak_g: menu.fat,
+          tdee_dinamis: apiTdeeDinamis,
+        }
+      );
+
+      const savedRow = response.data?.data;
+      const newMealItem: MealItem = {
+        id_food_log: savedRow?.id_food_log,
+        name: savedRow?.nama_makanan || menu.title,
+        detail: `${menu.servingLabel} • ${Math.round(
+          savedRow?.estimasi_gram || menu.gram
+        )} g`,
+        calories: String(Math.round(savedRow?.kalori ?? menu.cal)),
+        nutrients: [
+          Number(savedRow?.protein_g ?? menu.prot),
+          Number(savedRow?.karbo_g ?? menu.carb),
+          Number(savedRow?.lemak_g ?? menu.fat),
+        ],
+      };
+
+      const targetSlotName = savedRow?.slot_makan || slotName;
+      const newMeals = mealsList.map((m) => {
+        if (m.name.toLowerCase() === String(targetSlotName).toLowerCase()) {
+          return recalculateMealSlot(m, [...m.items, newMealItem]);
+        }
+        return m;
+      });
+
+      setMealsList(newMeals);
+      updateSummaryFromMeals(newMeals, apiTdeeDinamis);
+      setJustLoggedMenuKey(cardKey);
+      window.setTimeout(() => {
+        setJustLoggedMenuKey((prev) => (prev === cardKey ? null : prev));
+      }, 2500);
+
+      showToast(
+        "Berhasil Dicatat ke Jurnal",
+        response.data?.message ||
+          `${newMealItem.name} (${newMealItem.calories} kkal) disimpan ke food_log (${targetSlotName}).`,
+        "success"
+      );
+      return true;
+    } catch (error: any) {
+      console.error("Error POST /api/menu-recommendations/log:", error);
+      const errMsg =
+        error?.response?.data?.detail?.[0]?.msg ||
+        error?.response?.data?.detail ||
+        "Pastikan server FastAPI (port 8000) aktif.";
+      showToast("Gagal Menyimpan Rekomendasi", String(errMsg), "error");
+      return false;
+    } finally {
+      setLoggingMenuKey(null);
       setSavingLoading(false);
     }
   };
@@ -2718,6 +2830,9 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           <div className="min-w-0 flex-1">
             <AddFoodPanel
               onSubmitFoodLog={handleSubmitFoodLog}
+              onLogRecommendation={handleLogRecommendedMenu}
+              loggingMenuKey={loggingMenuKey}
+              justLoggedMenuKey={justLoggedMenuKey}
               savingLoading={savingLoading}
               mealsList={mealsList}
               dailyTargetCal={apiTdeeDinamis}
@@ -2783,7 +2898,11 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
                   data-testid="daftar-kartu-saran-menu"
                   className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
                 >
-                  {bottomSlotInfo.menus.map((rec) => (
+                  {bottomSlotInfo.menus.map((rec) => {
+                    const cardKey = `grid-${recommendationMeal}-${rec.title}`;
+                    const isLoggingThis = loggingMenuKey === cardKey;
+                    const isLoggedThis = justLoggedMenuKey === cardKey;
+                    return (
                     <article
                       key={`${recommendationMeal}-${rec.title}`}
                       data-testid="kartu-saran-menu"
@@ -2844,29 +2963,42 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
 
                       <button
                         type="button"
-                        disabled={savingLoading}
+                        data-testid="btn-pilih-catat-rekomendasi"
+                        aria-label={`Pilih & Catat ${rec.title} ke Jurnal (${recommendationMeal})`}
+                        disabled={savingLoading || isLoggingThis}
                         onClick={() => {
-                          handleSubmitFoodLog({
-                            slotName: recommendationMeal,
-                            method: "katalog",
-                            id_catalog: rec.id_catalog,
-                            name: rec.title,
-                            portionMultiplier: 1,
-                            baseGram: rec.gram,
-                            calPer100g: rec.cal,
-                            protPer100g: rec.prot,
-                            carbPer100g: rec.carb,
-                            fatPer100g: rec.fat,
-                            customDetail: `${rec.servingLabel} • ${rec.gram} g`,
-                          });
+                          handleLogRecommendedMenu(
+                            recommendationMeal,
+                            rec,
+                            cardKey
+                          );
                         }}
-                        className={`flex min-h-8 w-full items-center justify-center gap-1 rounded-[8px] border border-solid border-[#cfe0d5] bg-[#f8faf6] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-[#167653] transition-colors hover:bg-[#eaf3e9] hover:border-[#167653]/40 disabled:opacity-60 cursor-pointer ${semiboldClass}`}
+                        className={`flex min-h-8 w-full items-center justify-center gap-1 rounded-[8px] border border-solid px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap transition-colors disabled:opacity-60 cursor-pointer ${
+                          isLoggedThis
+                            ? "border-[#167653] bg-[#eaf3e9] text-[#125f43]"
+                            : "border-[#cfe0d5] bg-[#f8faf6] text-[#167653] hover:bg-[#eaf3e9] hover:border-[#167653]/40"
+                        } ${semiboldClass}`}
                       >
-                        <Plus className="h-3.5 w-3.5 shrink-0" />
-                        <span>Pilih &amp; catat ke {recommendationMeal}</span>
+                        {isLoggingThis ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                            <span>Menyimpan...</span>
+                          </>
+                        ) : isLoggedThis ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 shrink-0" />
+                            <span>Tercatat ke Jurnal</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="h-3.5 w-3.5 shrink-0" />
+                            <span>Pilih &amp; Catat ke Jurnal</span>
+                          </>
+                        )}
                       </button>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             );
