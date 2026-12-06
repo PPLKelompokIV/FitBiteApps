@@ -47,11 +47,12 @@ DEFAULT_WAIT = int(os.getenv("FITBITE_WAIT", "15"))
 # Sesi pengguna uji (4A: Authentication & Authorization)
 # ---------------------------------------------------------------------------
 TEST_USER = {
-    "id_user": "22222222-2222-2222-2222-222222222222",
+    "id_user": "1",
     "nama": "Budi Santoso",
     "email": "budi@fitbite.com",
     "role": "user",
     "status_akun": "active",
+    "profile_complete": True,
 }
 TEST_TOKEN = "e2e-david-febrian-pramusti-session-token"
 TEST_AUDIT = {
