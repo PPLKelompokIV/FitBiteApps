@@ -51,6 +51,13 @@ def driver():
     d.quit()
 
 
+@pytest.fixture
+def driver_kamera_ditolak():
+    d = make_driver(camera_blocked=True)
+    yield d
+    d.quit()
+
+
 def unggah_foto(driver, path):
     input_element = WebDriverWait(driver, DEFAULT_WAIT).until(
         EC.presence_of_element_located((By.CSS_SELECTOR, FILE_INPUT))
@@ -86,7 +93,6 @@ def test_tc_pbi19_001_unggah_foto_makanan_valid(driver):
         pytest.skip("Foto contoh tidak dapat diunduh (butuh koneksi internet).")
 
     open_page(driver, HALAMAN_FOTO_AI, SIAP)
-    baris_awal = jumlah_baris_komponen(driver)
 
     unggah_foto(driver, foto)
     hasil = tunggu_hasil_analisis(driver)
@@ -95,8 +101,7 @@ def test_tc_pbi19_001_unggah_foto_makanan_valid(driver):
         pytest.skip(f"Layanan 9Router Vision AI tidak tersedia: {hasil}")
 
     assert "berhasil mengenali" in hasil.lower(), hasil
-    assert jumlah_baris_komponen(driver) >= baris_awal, "Komponen hasil deteksi harus tampil"
-    assert jumlah_baris_komponen(driver) > 0
+    assert jumlah_baris_komponen(driver) > 0, "Komponen hasil deteksi harus tampil"
 
     total = driver.find_element(By.XPATH, TOTAL_ENERGI).text
     angka = int("".join(ch for ch in total if ch.isdigit()) or 0)
@@ -232,22 +237,24 @@ def test_tc_pbi19_005_sesuaikan_porsi_dan_simpan_ke_jurnal(driver):
 # TC-PBI19-006 - Hardware / Exception / Medium
 # Izin kamera ditolak -> pesan jelas + alternatif pilih dari galeri
 # ---------------------------------------------------------------------------
-def test_tc_pbi19_006_izin_kamera_ditolak(driver):
-    open_page(driver, HALAMAN_FOTO_AI, SIAP)
+def test_tc_pbi19_006_izin_kamera_ditolak(driver_kamera_ditolak):
+    open_page(driver_kamera_ditolak, HALAMAN_FOTO_AI, SIAP)
 
-    tombol_kamera = WebDriverWait(driver, 5).until(
+    tombol_kamera = WebDriverWait(driver_kamera_ditolak, 5).until(
         EC.element_to_be_clickable(
             (By.XPATH, "//button[contains(normalize-space(), 'Gunakan Kamera')]")
         )
     )
-    safe_click(driver, tombol_kamera)
+    safe_click(driver_kamera_ditolak, tombol_kamera)
 
-    # Chrome pada mode otomasi menolak permintaan kamera -> aplikasi harus graceful
-    WebDriverWait(driver, DEFAULT_WAIT).until(
+    # Chrome dikonfigurasi menolak izin kamera -> aplikasi harus graceful di mode visual & headless
+    WebDriverWait(driver_kamera_ditolak, DEFAULT_WAIT).until(
         lambda d: "izin kamera ditolak" in d.page_source.lower()
     )
-    halaman = driver.page_source.lower()
+    halaman = driver_kamera_ditolak.page_source.lower()
     assert "pilih dari galeri" in halaman or "unggah foto" in halaman, (
         "Harus tersedia alternatif unggah dari galeri/penyimpanan"
     )
-    assert driver.find_element(By.XPATH, SIAP).is_displayed(), "Aplikasi tidak boleh crash"
+    assert driver_kamera_ditolak.find_element(By.XPATH, SIAP).is_displayed(), (
+        "Aplikasi tidak boleh crash"
+    )

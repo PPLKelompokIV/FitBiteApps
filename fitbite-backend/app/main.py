@@ -282,7 +282,10 @@ async def analyze_food_snap(file: UploadFile = File(...)):
 
         prompt = (
             "Analisis gambar makanan atau piring hidangan ini. "
-            "Identifikasi komponen makanan/minuman yang terlihat, perkirakan porsinya, "
+            "Pertama, periksa apakah gambar benar-benar menampilkan makanan atau minuman yang jelas. "
+            "Jika gambar BUKAN makanan atau minuman (misalnya benda mati seperti keyboard, laptop, meja, ruangan, wajah/orang, hewan, dokumen, atau hanya gambar polos/noise tidak jelas), "
+            'WAJIB kembalikan {"items": []} dan JANGAN mengarang nama makanan. '
+            "Jika gambar memang berisi makanan/minuman, identifikasi komponen makanan/minuman yang terlihat, perkirakan porsinya, "
             "jumlah kalori (kkal), serta makronutrien (protein, karbohidrat, dan lemak dalam gram). "
             "Format respons HARUS berupa JSON valid tanpa teks pengantar dan tanpa markdown ```json. "
             "Gunakan format persis berikut:\n"
