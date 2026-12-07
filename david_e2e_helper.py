@@ -47,11 +47,12 @@ DEFAULT_WAIT = int(os.getenv("FITBITE_WAIT", "15"))
 # Sesi pengguna uji (4A: Authentication & Authorization)
 # ---------------------------------------------------------------------------
 TEST_USER = {
-    "id_user": "22222222-2222-2222-2222-222222222222",
+    "id_user": "1",
     "nama": "Budi Santoso",
     "email": "budi@fitbite.com",
     "role": "user",
     "status_akun": "active",
+    "profile_complete": True,
 }
 TEST_TOKEN = "e2e-david-febrian-pramusti-session-token"
 TEST_AUDIT = {
@@ -64,7 +65,7 @@ TEST_AUDIT = {
 # ---------------------------------------------------------------------------
 # Driver & navigasi
 # ---------------------------------------------------------------------------
-def make_driver():
+def make_driver(camera_blocked=False):
     """Membuat instance Chrome WebDriver."""
     options = Options()
     if HEADLESS:
@@ -74,13 +75,13 @@ def make_driver():
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-search-engine-choice-screen")
     options.add_argument("--disable-notifications")
-    options.add_experimental_option(
-        "prefs",
-        {
-            "credentials_enable_service": False,
-            "profile.password_manager_enabled": False,
-        },
-    )
+    prefs = {
+        "credentials_enable_service": False,
+        "profile.password_manager_enabled": False,
+    }
+    if camera_blocked:
+        prefs["profile.default_content_setting_values.media_stream_camera"] = 2
+    options.add_experimental_option("prefs", prefs)
     driver = webdriver.Chrome(options=options)
     driver.implicitly_wait(0)
     return driver
@@ -107,6 +108,10 @@ def seed_session(driver):
         localStorage.setItem('fitbite_user', arguments[1]);
         localStorage.setItem('fitbite_role', arguments[2]);
         localStorage.setItem('fitbite_session', arguments[3]);
+        localStorage.setItem('fitbite_berat_badan_kg', '70');
+        localStorage.setItem('fitbite_berat_badan_kg_1', '70');
+        localStorage.setItem('fitbite_target_cairan_ml', '2450');
+        localStorage.setItem('fitbite_target_cairan_ml_1', '2450');
         """,
         TEST_TOKEN,
         json.dumps(TEST_USER),

@@ -13,15 +13,17 @@ lewat kolom input kode barcode manual pada tab Barcode (jalur yang sama dengan
 hasil pembacaan kamera).
 
 Jalankan:
-    python -m pytest test_barcode_scanner.py -v
+    .venv/Scripts/python.exe -m pytest test_barcode_scanner.py -v
 """
 
 import pytest
+import requests
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 from david_e2e_helper import (
+    API_BASE,
     DEFAULT_WAIT,
     find_by_text,
     food_logs,
@@ -36,8 +38,10 @@ HALAMAN_JURNAL = "/jurnal-makanan"
 SIAP = "//h1[contains(., 'Makan dengan sadar')]"
 INPUT_KODE = "input[aria-label='Tidak bisa memindai? Masukkan kode']"
 
-BARCODE_TERDAFTAR = "8992753211012"
-BARCODE_TIDAK_TERDAFTAR = "1234567890123"
+# Kode dari PostgreSQL food_catalog (database/02_seed_data.sql)
+BARCODE_TERDAFTAR = "8992753211012"  # Ultra Milk UHT Cokelat 250ml (180 kkal)
+BARCODE_TERDAFTAR_KEDUA = "8998866200222"  # Teh Botol Sosro Kotak 250ml (120 kkal)
+BARCODE_TIDAK_TERDAFTAR = "9999998887771"
 
 
 @pytest.fixture
@@ -69,20 +73,22 @@ def teks_halaman(driver):
 
 # ---------------------------------------------------------------------------
 # TC-PBI20-001 - Positive / Critical
-# Barcode terdaftar -> tampil nama produk, nilai gizi, dan konfirmasi slot makan
+# Barcode terdaftar -> tampil nama produk, nilai gizi, dan konfirmasi porsi & slot
 # ---------------------------------------------------------------------------
 def test_tc_pbi20_001_barcode_terdaftar(driver):
     buka_tab_barcode(driver)
 
     cari_kode(driver, BARCODE_TERDAFTAR)
 
-    # Expected: produk ditemukan beserta informasi nilai gizi
+    # Expected: produk ditemukan dari food_catalog beserta informasi nilai gizi
     WebDriverWait(driver, DEFAULT_WAIT).until(
-        lambda d: "kkal" in teks_halaman(d) and "biskuit" in teks_halaman(d)
+        lambda d: "ultra milk" in teks_halaman(d) and "180 kkal" in teks_halaman(d)
     )
 
     halaman = teks_halaman(driver)
-    assert "8992753211012" in halaman, "Kode barcode produk harus ditampilkan"
+    assert BARCODE_TERDAFTAR in halaman, "Kode barcode produk harus ditampilkan"
+    assert "katalog lokal" in halaman, "Sumber katalog lokal harus ditampilkan"
+    assert "konfirmasi porsi" in halaman, "Form konfirmasi porsi harus tampil"
     assert any(
         kata in halaman for kata in ("konfirmasi", "catat ke jurnal", "pilih slot")
     ), "Sistem harus meminta konfirmasi slot makan"
@@ -140,16 +146,25 @@ def test_tc_pbi20_004_petunjuk_barcode_buram(driver):
 
 # ---------------------------------------------------------------------------
 # TC-PBI20-005 - Positive / Critical
-# Konfirmasi & simpan produk hasil scan ke slot waktu makan
+# Konfirmasi porsi & simpan produk hasil scan ke slot waktu makan (food_log)
 # ---------------------------------------------------------------------------
 def test_tc_pbi20_005_konfirmasi_dan_simpan_ke_jurnal(driver):
     buka_tab_barcode(driver)
     jumlah_awal = len(food_logs(today_str()))
 
-    cari_kode(driver, "8998866200123")  # Susu UHT Cokelat 250 ml - 160 kkal
+    cari_kode(driver, BARCODE_TERDAFTAR_KEDUA)  # Teh Botol Sosro Kotak 250ml - 120 kkal
 
     WebDriverWait(driver, DEFAULT_WAIT).until(
-        lambda d: "susu uht" in teks_halaman(d)
+        lambda d: "teh botol sosro" in teks_halaman(d)
+    )
+
+    # Ubah porsi menjadi 1.5x -> total estimasi berubah menjadi 180 kkal
+    tombol_porsi = WebDriverWait(driver, DEFAULT_WAIT).until(
+        EC.element_to_be_clickable((By.XPATH, "//button[normalize-space()='1,5×']"))
+    )
+    safe_click(driver, tombol_porsi)
+    WebDriverWait(driver, DEFAULT_WAIT).until(
+        lambda d: "total: 180 kkal" in teks_halaman(d)
     )
 
     slot_camilan = WebDriverWait(driver, DEFAULT_WAIT).until(
@@ -165,5 +180,11 @@ def test_tc_pbi20_005_konfirmasi_dan_simpan_ke_jurnal(driver):
     )
 
     log_baru = food_logs(today_str())[-1]
-    assert "susu" in str(log_baru).lower(), f"Log baru tidak sesuai: {log_baru}"
-    assert log_baru["slot_makan"] == "Camilan", log_baru
+    try:
+        assert "teh botol sosro" in str(log_baru["nama_makanan"]).lower(), f"Log baru tidak sesuai: {log_baru}"
+        assert log_baru["slot_makan"] == "Camilan", log_baru
+        assert log_baru["metode_input"] == "barcode", log_baru
+        assert log_baru["kalori"] == 180.0, log_baru
+    finally:
+        if "id_food_log" in log_baru:
+            requests.delete(f"{API_BASE}/api/food-logs/{log_baru['id_food_log']}", timeout=5)

@@ -6,6 +6,7 @@ import {
   getAuthUserInitials,
   getNumericUserId,
 } from "../utils/auth";
+import { BarcodeScannerPanel } from "./BarcodeScannerPanel";
 import fotoHidangan from "../assets/foto-hidangan.png";
 import fotoHidangan2 from "../assets/foto-hidangan-2.png";
 import fotoHidangan3 from "../assets/foto-hidangan-3.png";
@@ -106,48 +107,6 @@ const fallbackCatalogFoods: CatalogFoodItem[] = [
     fatPer100g: 0.3,
     source: "Katalog Lokal",
     verified: true,
-  },
-];
-
-type BarcodeProduct = {
-  barcode: string;
-  name: string;
-  serving: string;
-  calories: number;
-  protein: number;
-  carb: number;
-  fat: number;
-};
-
-// Master data produk kemasan untuk fitur Barcode Scanner (PBI-20 / UC-23).
-// Nilai gizi mengikuti label kemasan (per sajian).
-const barcodeProducts: BarcodeProduct[] = [
-  {
-    barcode: "8992753211012",
-    name: "Biskuit Gandum",
-    serving: "1 kemasan (30 g)",
-    calories: 140,
-    protein: 2.5,
-    carb: 22,
-    fat: 4.5,
-  },
-  {
-    barcode: "8998866200123",
-    name: "Susu UHT Cokelat 250 ml",
-    serving: "1 kotak (250 ml)",
-    calories: 160,
-    protein: 6,
-    carb: 24,
-    fat: 4.5,
-  },
-  {
-    barcode: "8991002101234",
-    name: "Keripik Singkong",
-    serving: "1 bungkus (45 g)",
-    calories: 220,
-    protein: 2,
-    carb: 28,
-    fat: 11,
   },
 ];
 
@@ -1083,6 +1042,7 @@ function AddFoodPanel({
     slotName: string;
     method: string;
     id_catalog?: string | number;
+    barcode?: string;
     name: string;
     portionMultiplier: number;
     baseGram: number;
@@ -1113,19 +1073,13 @@ function AddFoodPanel({
   const [selectedCatalog, setSelectedCatalog] =
     useState<CatalogFoodItem | null>(fallbackCatalogFoods[0]);
   const [portion, setPortion] = useState("1,5");
-  const [barcode, setBarcode] = useState("8991234567890");
+  const [barcode, setBarcode] = useState("8992753211012");
+  const [externalBarcodeLookup, setExternalBarcodeLookup] = useState<{
+    code: string;
+    seq: number;
+  } | null>(null);
   const [notice, setNotice] = useState("");
   const [activeCategory, setActiveCategory] = useState("Semua");
-
-  // --- Barcode Scanner (PBI-20 / UC-23) ---
-  const [barcodeStatus, setBarcodeStatus] = useState<
-    "idle" | "found" | "not_found"
-  >("idle");
-  const [scannedProduct, setScannedProduct] =
-    useState<BarcodeProduct | null>(null);
-  const [barcodeSlot, setBarcodeSlot] = useState("Makan siang");
-  const [cameraNotice, setCameraNotice] = useState("");
-  const [isScanningCamera, setIsScanningCamera] = useState(false);
 
   const [qaName, setQaName] = useState("");
   const [qaPortion, setQaPortion] = useState("");
@@ -1366,76 +1320,18 @@ function AddFoodPanel({
     }
   };
 
-  // --- Barcode Scanner (PBI-20 / UC-23) -----------------------------------
-  const cariProdukBarcode = () => {
+  // --- Pintasan Barcode di panel "Cara cepat lainnya" ----------------------
+  const bukaPencarianBarcode = () => {
     const kode = barcode.trim();
-    setNotice("");
-    setCameraNotice("");
     if (!kode) {
-      setBarcodeStatus("idle");
-      setScannedProduct(null);
       setNotice("Masukkan kode barcode terlebih dahulu.");
       return;
     }
-
-    const produk = barcodeProducts.find((item) => item.barcode === kode);
-    if (produk) {
-      setScannedProduct(produk);
-      setBarcodeStatus("found");
-      setBarcodeSlot(activeMeal);
-      setNotice(`Barcode ${kode} berhasil dikenali.`);
-      return;
-    }
-
-    setScannedProduct(null);
-    setBarcodeStatus("not_found");
-  };
-
-  const mulaiPindaiKamera = async () => {
-    setCameraNotice("");
-    setIsScanningCamera(true);
-    try {
-      const mediaDevices = navigator.mediaDevices;
-      if (!mediaDevices?.getUserMedia) {
-        throw new Error("Kamera tidak tersedia");
-      }
-      const stream = await mediaDevices.getUserMedia({ video: true });
-      stream.getTracks().forEach((track) => track.stop());
-      setCameraNotice(
-        "Kamera aktif. Arahkan kamera ke barcode kemasan, atau masukkan kode manual bila kamera tidak membaca."
-      );
-    } catch {
-      setCameraNotice(
-        "Kamera tidak dapat diakses atau izin kamera ditolak. Gunakan kolom input kode barcode manual di bawah."
-      );
-    } finally {
-      setIsScanningCamera(false);
-    }
-  };
-
-  const catatProdukBarcode = async () => {
-    if (!scannedProduct) return;
-    const produk = scannedProduct;
-    const ok = await onSubmitFoodLog({
-      slotName: barcodeSlot,
-      method: "barcode",
-      name: produk.name,
-      portionMultiplier: 1,
-      baseGram: 100,
-      calPer100g: produk.calories,
-      protPer100g: produk.protein,
-      carbPer100g: produk.carb,
-      fatPer100g: produk.fat,
-      customDetail: produk.serving,
-    });
-
-    if (ok) {
-      setNotice(
-        `✓ ${produk.name} (${produk.calories} kkal) berhasil dicatat ke ${barcodeSlot}!`
-      );
-      setBarcodeStatus("idle");
-      setScannedProduct(null);
-    }
+    setActiveTab("Barcode");
+    setExternalBarcodeLookup((prev) => ({
+      code: kode,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
   };
 
   return (
@@ -2066,140 +1962,14 @@ function AddFoodPanel({
         )}
 
         {activeTab === "Barcode" && (
-          <div className="flex w-full flex-col items-start gap-3">
-            <div className="flex w-full flex-col items-start gap-3 rounded-[12px] bg-[#eaf3e9] p-4 text-[#203d32] border border-[#dcebb2]">
-              <div className="flex items-center gap-2 font-bold text-xs text-[#167653]">
-                <ScanBarcode className="h-4 w-4 text-[#167653]" />
-                <span>Pindai Barcode Kemasan</span>
-              </div>
-              <p
-                className={`text-xs text-[#728078] leading-relaxed ${textClass}`}
-              >
-                Arahkan kamera ke barcode produk makanan atau masukkan kode
-                produk secara manual.
-              </p>
-              <div className="flex w-full items-center justify-center rounded-[10px] border-2 border-dashed border-[#167653]/40 bg-white/70 px-4 py-6 text-center">
-                <p
-                  className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
-                >
-                  Posisikan barcode tegak lurus di dalam kotak pemindai dan
-                  pastikan cahaya cukup.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={isScanningCamera}
-                onClick={mulaiPindaiKamera}
-                className={`inline-flex items-center gap-2 rounded-lg bg-[#167653] px-4 py-2.5 text-xs text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 ${semiboldClass}`}
-              >
-                <Camera className="h-4 w-4" />
-                <span>
-                  {isScanningCamera
-                    ? "Membuka kamera..."
-                    : "Mulai Pindai Kamera"}
-                </span>
-              </button>
-              <p
-                className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
-              >
-                Kamera tidak dapat diakses atau izin kamera ditolak? Masukkan
-                kode barcode secara manual di bawah ini.
-              </p>
-              {cameraNotice && (
-                <p
-                  role="status"
-                  className={`text-[11px] leading-[16.5px] text-[#124b39] ${textClass}`}
-                >
-                  {cameraNotice}
-                </p>
-              )}
-            </div>
-
-            <div className="flex w-full items-end gap-2.5">
-              <Field
-                label="Tidak bisa memindai? Masukkan kode"
-                value={barcode}
-                onChange={setBarcode}
-              />
-              <button
-                type="button"
-                onClick={cariProdukBarcode}
-                className={`min-h-11 rounded-[10px] border border-solid border-[#e1e7df] bg-white px-[18px] py-[11px] text-sm text-[#167653] transition-colors hover:bg-[#f0f3ec] cursor-pointer ${semiboldClass}`}
-              >
-                Cari kode
-              </button>
-            </div>
-
-            {barcodeStatus === "found" && scannedProduct && (
-              <div className="flex w-full flex-col items-start gap-2.5 rounded-[12px] border border-[#dcebb2] bg-[#f8faf6] p-4">
-                <p className={`text-[11px] text-[#728078] ${textClass}`}>
-                  Barcode {scannedProduct.barcode} • {scannedProduct.serving}
-                </p>
-                <h4 className={`text-sm text-[#203d32] ${boldClass}`}>
-                  {scannedProduct.name}
-                </h4>
-                <p className={`text-xs text-[#728078] ${textClass}`}>
-                  {scannedProduct.calories} kkal • P{" "}
-                  {String(scannedProduct.protein).replace(".", ",")} · K{" "}
-                  {String(scannedProduct.carb).replace(".", ",")} · L{" "}
-                  {String(scannedProduct.fat).replace(".", ",")} g
-                </p>
-                <p className={`text-[11px] text-[#203d32] ${semiboldClass}`}>
-                  Pilih slot makan lalu konfirmasi untuk mencatat produk ini.
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  {mealTabs.map((slot) => {
-                    const isActive = barcodeSlot === slot;
-                    return (
-                      <button
-                        key={slot}
-                        type="button"
-                        aria-label={`Pilih slot barcode ${slot}`}
-                        aria-pressed={isActive}
-                        onClick={() => setBarcodeSlot(slot)}
-                        className={`rounded-full px-3 py-1 text-[11px] transition-colors cursor-pointer ${
-                          isActive
-                            ? "bg-[#167653] text-white"
-                            : "bg-[#f0f3ec] text-[#728078] hover:bg-[#e4ebd0]"
-                        } ${semiboldClass}`}
-                      >
-                        {slot}
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  disabled={savingLoading}
-                  onClick={catatProdukBarcode}
-                  className={`inline-flex items-center gap-2 rounded-lg bg-[#167653] px-4 py-2.5 text-xs text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 ${semiboldClass}`}
-                >
-                  <Check className="h-4 w-4" />
-                  <span>Konfirmasi &amp; Catat ke Jurnal</span>
-                </button>
-              </div>
-            )}
-
-            {barcodeStatus === "not_found" && (
-              <div className="flex w-full flex-col items-start gap-2.5 rounded-[12px] border border-[#f2d3c0] bg-[#fdf4ee] p-4">
-                <p className={`text-xs text-[#8a4b22] ${semiboldClass}`}>
-                  Produk tidak ditemukan di database.
-                </p>
-                <p className={`text-[11px] text-[#728078] ${textClass}`}>
-                  Coba periksa kembali kode barcode, atau catat produk ini
-                  secara manual.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("Quick Add")}
-                  className={`inline-flex items-center gap-2 rounded-lg border border-[#167653] bg-white px-4 py-2 text-xs text-[#167653] transition-colors hover:bg-[#eaf3e9] ${semiboldClass}`}
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Input Manual via Quick Add</span>
-                </button>
-              </div>
-            )}
-          </div>
+          <BarcodeScannerPanel
+            activeMeal={activeMeal}
+            mealTabs={mealTabs}
+            savingLoading={savingLoading}
+            externalLookup={externalBarcodeLookup}
+            onSubmitBarcodeLog={onSubmitFoodLog}
+            onSwitchToQuickAdd={() => setActiveTab("Quick Add")}
+          />
         )}
 
         {notice && (
@@ -2318,13 +2088,13 @@ function AddFoodPanel({
           </div>
           <div className="flex w-full items-end gap-2.5">
             <Field
-              label="Tidak bisa memindai? Masukkan kode"
+              label="Pintasan barcode kemasan"
               value={barcode}
               onChange={setBarcode}
             />
             <button
               type="button"
-              onClick={cariProdukBarcode}
+              onClick={bukaPencarianBarcode}
               className={`min-h-11 rounded-[10px] border border-solid border-[#e1e7df] bg-white px-[18px] py-[11px] text-sm text-[#167653] transition-colors hover:bg-[#f0f3ec] cursor-pointer ${semiboldClass}`}
             >
               Cari kode
@@ -2601,6 +2371,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     slotName: string;
     method: string;
     id_catalog?: string | number;
+    barcode?: string;
     name: string;
     portionMultiplier: number;
     baseGram: number;
@@ -2612,21 +2383,42 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   }): Promise<boolean> => {
     setSavingLoading(true);
     try {
-      const response = await axios.post("http://127.0.0.1:8000/api/food-logs", {
-        id_user: numericUserId,
-        id_catalog:
-          typeof payload.id_catalog === "number" ? payload.id_catalog : null,
-        tanggal: selectedDate,
-        slot_makan: payload.slotName,
-        metode_input: payload.method,
-        nama_makanan: payload.name,
-        jumlah_porsi: payload.portionMultiplier,
-        basis_gram: payload.baseGram,
-        kalori_per_100g: payload.calPer100g,
-        protein_per_100g: payload.protPer100g,
-        karbo_per_100g: payload.carbPer100g,
-        lemak_per_100g: payload.fatPer100g,
-      });
+      const isBarcodeMethod =
+        payload.method === "barcode" && Boolean(payload.barcode);
+      const endpoint = isBarcodeMethod
+        ? "http://127.0.0.1:8000/api/foods/barcode/log"
+        : "http://127.0.0.1:8000/api/food-logs";
+      const requestBody = isBarcodeMethod
+        ? {
+            id_user: numericUserId,
+            id_catalog: payload.id_catalog ? String(payload.id_catalog) : null,
+            barcode: payload.barcode,
+            tanggal: selectedDate,
+            slot_makan: payload.slotName,
+            nama_makanan: payload.name,
+            jumlah_porsi: payload.portionMultiplier,
+            berat_gram_per_sajian: payload.baseGram,
+            kalori_per_sajian: payload.calPer100g,
+            protein_per_sajian: payload.protPer100g,
+            karbo_per_sajian: payload.carbPer100g,
+            lemak_per_sajian: payload.fatPer100g,
+          }
+        : {
+            id_user: numericUserId,
+            id_catalog:
+              typeof payload.id_catalog === "number" ? payload.id_catalog : null,
+            tanggal: selectedDate,
+            slot_makan: payload.slotName,
+            metode_input: payload.method,
+            nama_makanan: payload.name,
+            jumlah_porsi: payload.portionMultiplier,
+            basis_gram: payload.baseGram,
+            kalori_per_100g: payload.calPer100g,
+            protein_per_100g: payload.protPer100g,
+            karbo_per_100g: payload.carbPer100g,
+            lemak_per_100g: payload.fatPer100g,
+          };
+      const response = await axios.post(endpoint, requestBody);
 
       const savedRow = response.data?.data;
       const newMealItem: MealItem = {
