@@ -107,6 +107,55 @@ def foto_ukuran_besar(megabyte=12.4, nama="foto_besar.jpg"):
     return _tulis(nama, data[:target])
 
 
-def foto_bukan_makanan(nama="keyboard.png"):
-    """Gambar non-makanan (pola noise abu-abu) untuk TC-PBI19-004."""
-    return _tulis(nama, _png_polos(320, 240, (0, 0, 0), noise=True))
+def _png_keyboard(width=320, height=240):
+    """Membuat ilustrasi PNG sederhana bergambar keyboard komputer di atas meja."""
+    bg = (226, 232, 240)       # Meja abu-abu terang
+    body = (51, 65, 85)        # Bodi keyboard gelap
+    key = (241, 245, 249)      # Tombol keyboard putih keabu-abuan
+    space = (203, 213, 225)    # Tombol spasi
+
+    rows = [bytearray([0]) + bytearray(bg * width) for _ in range(height)]
+
+    def rect(x0, y0, x1, y1, color):
+        c = bytes(color)
+        for y in range(max(0, y0), min(height, y1)):
+            row = rows[y]
+            for x in range(max(0, x0), min(width, x1)):
+                idx = 1 + x * 3
+                row[idx:idx + 3] = c
+
+    # Bodi keyboard
+    rect(30, 60, 290, 180, body)
+    # 4 baris tombol
+    for r in range(3):
+        y = 72 + r * 24
+        for col in range(11):
+            x = 42 + col * 22
+            rect(x, y, x + 17, y + 18, key)
+    # Baris bawah + tombol spasi lebar
+    rect(42, 144, 80, 162, key)
+    rect(86, 144, 230, 162, space)
+    rect(236, 144, 278, 162, key)
+
+    baris = b"".join(rows)
+
+    def chunk(tag, data):
+        return (
+            struct.pack(">I", len(data))
+            + tag
+            + data
+            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(baris, 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def foto_bukan_makanan(nama="keyboard_non_food.png"):
+    """Gambar non-makanan (ilustrasi keyboard) untuk TC-PBI19-004."""
+    return _tulis(nama, _png_keyboard(320, 240))

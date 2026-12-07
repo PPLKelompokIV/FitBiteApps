@@ -1,3 +1,5 @@
+import math
+
 from fastapi import APIRouter, Depends, HTTPException, Path, status
 from sqlalchemy.orm import Session
 
@@ -28,6 +30,7 @@ def _calorie_target_data(record: CalorieTarget) -> dict:
         "bmr_kcal_per_hari": record.bmr_kcal_per_hari,
         "tdee_kcal_per_hari": record.tdee_kcal_per_hari,
         "sasaran_kalori_kcal_per_hari": record.sasaran_kalori_kcal_per_hari,
+        "tujuan_kebugaran": record.tujuan_kebugaran,
         "tanggal_dibuat": record.tanggal_dibuat.isoformat(),
     }
 
@@ -73,14 +76,20 @@ def calculate_and_save_calorie_target(
         tingkat_aktivitas=payload.tingkat_aktivitas,
     )
     record = CalorieTarget(
-        **payload.model_dump(),
+        **payload.model_dump(exclude={"tujuan_kebugaran"}),
         faktor_aktivitas=FAKTOR_AKTIVITAS[payload.tingkat_aktivitas],
         bmr_kcal_per_hari=bmr,
         tdee_kcal_per_hari=tdee,
-        sasaran_kalori_kcal_per_hari=hitungSasaranKalori(
-            tdee,
-            payload.jenis_kelamin,
+        sasaran_kalori_kcal_per_hari=(
+            hitungSasaranKalori(tdee, payload.jenis_kelamin)
+            if payload.tujuan_kebugaran == "lose"
+            else math.floor(
+                tdee * (1.1 if payload.tujuan_kebugaran == "gain" else 1) / 10
+                + 0.5
+            )
+            * 10
         ),
+        tujuan_kebugaran=payload.tujuan_kebugaran,
     )
     db.add(record)
     db.commit()
@@ -95,7 +104,7 @@ def calculate_and_save_calorie_target(
 
 @router.get("/{id_user}")
 def get_latest_calorie_target(
-    id_user: int = Path(gt=0),
+    id_user: str = Path(min_length=1, max_length=64),
     db: Session = Depends(get_db),
 ):
     record = (

@@ -10,10 +10,24 @@ import {
   type PlannedIntensity,
   type BodyCheckOverviewData,
 } from "./bodycheckmainnavigation";
+import {
+  getCurrentBodyWeight,
+  getCurrentBodyCheckDate,
+  getCurrentWaterTarget,
+  setCurrentBodyCheckDate,
+  setCurrentBodyWeight,
+  setCurrentWaterTarget,
+} from "../utils/healthProfile";
+import {
+  loadCalorieTarget,
+  type BackendCalorieTarget,
+} from "../calorieTargets";
 
 export const BodyCheckPagi = (): ReactElement => {
   // Form State
-  const [weight, setWeight] = useState(() => localStorage.getItem("fitbite_berat_badan_kg")?.replace(".", ",") || "64,0");
+  const [weight, setWeight] = useState(
+    () => getCurrentBodyWeight()?.toString().replace(".", ",") || "",
+  );
   const [sleepDuration, setSleepDuration] = useState("7,5");
   const [sleepQuality, setSleepQuality] = useState<SleepQuality>("Nyenyak");
   const [energyLevel, setEnergyLevel] = useState<number>(4);
@@ -21,16 +35,20 @@ export const BodyCheckPagi = (): ReactElement => {
   
   // UI & Overview State
   const [overview, setOverview] = useState<BodyCheckOverviewData | null>(null);
+  const [calorieTarget, setCalorieTarget] =
+    useState<BackendCalorieTarget | null>(null);
   const [isSaved, setIsSaved] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Ambil data tersimpan jika ada di localStorage
   useEffect(() => {
-    const savedTarget = localStorage.getItem("fitbite_target_cairan_ml");
-    const savedWeight = localStorage.getItem("fitbite_berat_badan_kg");
-    if (savedTarget && savedWeight) {
-      const wNum = parseFloat(savedWeight);
-      const targetNum = parseInt(savedTarget, 10);
+    let active = true;
+    const savedTarget = getCurrentWaterTarget();
+    const savedWeight = getCurrentBodyWeight();
+    const savedCheckDate = getCurrentBodyCheckDate();
+    if (savedTarget && savedWeight && savedCheckDate) {
+      const wNum = savedWeight;
+      const targetNum = savedTarget;
       setOverview({
         calories: 1700,
         protein: 100,
@@ -43,10 +61,48 @@ export const BodyCheckPagi = (): ReactElement => {
       });
       setIsSaved(true);
     }
+
+    loadCalorieTarget()
+      .then((target) => {
+        if (!active) return;
+        setCalorieTarget(target);
+        setOverview((current) => ({
+          calories: target.sasaran_kalori_kcal_per_hari,
+          protein: current?.protein ?? 100,
+          carbs: current?.carbs ?? 190,
+          fat: current?.fat ?? 60,
+          bmr: target.bmr_kcal_per_hari,
+          tdee: target.tdee_kcal_per_hari,
+          water_ml:
+            current?.water_ml ??
+            Math.round(35 * (getCurrentBodyWeight() ?? target.berat_kg)),
+          water_formula:
+            current?.water_formula ??
+            `35 ml × ${getCurrentBodyWeight() ?? target.berat_kg} kg`,
+        }));
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setToastMessage(
+            error instanceof Error
+              ? `Target kalori belum dapat dimuat: ${error.message}`
+              : "Target kalori belum dapat dimuat.",
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSave = async () => {
-    const parsedWeight = parseFloat(weight.replace(",", ".")) || 64.0;
+    const parsedWeight = parseFloat(weight.replace(",", "."));
+    if (!Number.isFinite(parsedWeight) || parsedWeight <= 0) {
+      setToastMessage("Masukkan berat badan yang valid sebelum menyimpan.");
+      return;
+    }
+    setCurrentBodyWeight(parsedWeight);
     const parsedSleep = parseFloat(sleepDuration.replace(",", ".")) || 7.5;
 
     try {
@@ -72,16 +128,39 @@ export const BodyCheckPagi = (): ReactElement => {
       const dateFormatted = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
       if (resData.success && resData.overview) {
-        setOverview(resData.overview);
-        localStorage.setItem("fitbite_target_cairan_ml", resData.overview.water_ml.toString());
-        localStorage.setItem("fitbite_berat_badan_kg", parsedWeight.toString());
+        setCurrentWaterTarget(resData.overview.water_ml);
+        let updatedCalorieTarget = calorieTarget;
+        try {
+          updatedCalorieTarget = await loadCalorieTarget();
+          if (updatedCalorieTarget.berat_kg !== parsedWeight) {
+            updatedCalorieTarget = await loadCalorieTarget();
+          }
+          setCalorieTarget(updatedCalorieTarget);
+        } catch (error) {
+          console.error("Sasaran kalori belum dapat diperbarui:", error);
+        }
+        const updatedOverview = {
+          ...resData.overview,
+          calories:
+            updatedCalorieTarget?.sasaran_kalori_kcal_per_hari ??
+            resData.overview.calories,
+          bmr:
+            updatedCalorieTarget?.bmr_kcal_per_hari ?? resData.overview.bmr,
+          tdee:
+            updatedCalorieTarget?.tdee_kcal_per_hari ?? resData.overview.tdee,
+        };
+        setOverview(updatedOverview);
         localStorage.setItem("fitbite_sleep_duration", sleepDuration);
         localStorage.setItem("fitbite_sleep_quality", sleepQuality);
         localStorage.setItem("fitbite_energy_level", energyLevel.toString());
         localStorage.setItem("fitbite_bodycheck_time", timeFormatted);
-        localStorage.setItem("fitbite_bodycheck_date", dateFormatted);
+        setCurrentBodyCheckDate(dateFormatted);
         setIsSaved(true);
-        setToastMessage(`Body Check tersimpan! Target cairan dasar: ${resData.overview.water_ml.toLocaleString("id-ID")} ml (${resData.overview.water_formula})`);
+        setToastMessage(
+          updatedCalorieTarget
+            ? `Body Check tersimpan! Target kalori ${updatedCalorieTarget.sasaran_kalori_kcal_per_hari.toLocaleString("id-ID")} kkal dan cairan dasar ${updatedOverview.water_ml.toLocaleString("id-ID")} ml.`
+            : `Body Check tersimpan! Target cairan dasar ${updatedOverview.water_ml.toLocaleString("id-ID")} ml. Target kalori belum dapat diperbarui.`,
+        );
       }
     } catch (err) {
       console.warn("Backend offline atau gagal terhubung, menggunakan kalkulasi otomatis:", err);
@@ -91,24 +170,26 @@ export const BodyCheckPagi = (): ReactElement => {
       const calculatedWater = Math.round(35 * parsedWeight);
       const calculatedFormula = `35 ml × ${parsedWeight} kg`;
       setOverview({
-        calories: 1700,
+        calories: calorieTarget?.sasaran_kalori_kcal_per_hari ?? 0,
         protein: 100,
         carbs: 190,
         fat: 60,
-        bmr: 1319,
-        tdee: 2000,
+        bmr: calorieTarget?.bmr_kcal_per_hari ?? 0,
+        tdee: calorieTarget?.tdee_kcal_per_hari ?? 0,
         water_ml: calculatedWater,
         water_formula: calculatedFormula,
       });
-      localStorage.setItem("fitbite_target_cairan_ml", calculatedWater.toString());
-      localStorage.setItem("fitbite_berat_badan_kg", parsedWeight.toString());
+      setCurrentWaterTarget(calculatedWater);
+      setCurrentBodyWeight(parsedWeight);
       localStorage.setItem("fitbite_sleep_duration", sleepDuration);
       localStorage.setItem("fitbite_sleep_quality", sleepQuality);
       localStorage.setItem("fitbite_energy_level", energyLevel.toString());
       localStorage.setItem("fitbite_bodycheck_time", timeFormatted);
-      localStorage.setItem("fitbite_bodycheck_date", dateFormatted);
+      setCurrentBodyCheckDate(dateFormatted);
       setIsSaved(true);
-      setToastMessage(`Body Check tersimpan! Target cairan dasar: ${calculatedWater.toLocaleString("id-ID")} ml (${calculatedFormula})`);
+      setToastMessage(
+        `Body Check tersimpan! Target cairan dasar: ${calculatedWater.toLocaleString("id-ID")} ml (${calculatedFormula}).`,
+      );
     }
 
     setTimeout(() => {

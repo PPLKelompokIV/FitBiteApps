@@ -14,6 +14,7 @@ export interface AuthUser {
   role: "user" | "admin";
   status_akun?: string;
   created_at?: string;
+  profile_complete?: boolean;
 }
 
 export interface AuthSessionAudit {
@@ -43,6 +44,15 @@ export const setAuthSession = (
   if (audit) {
     localStorage.setItem(AUTH_KEYS.AUDIT, JSON.stringify(audit));
   }
+};
+
+export const setAuthProfileComplete = (profileComplete: boolean): void => {
+  const user = getAuthUser();
+  if (!user) return;
+  localStorage.setItem(
+    AUTH_KEYS.USER,
+    JSON.stringify({ ...user, profile_complete: profileComplete }),
+  );
 };
 
 /**
@@ -83,6 +93,41 @@ export const getAuthUserInitials = (
     .slice(0, 2)
     .map((part) => part.charAt(0).toUpperCase())
     .join("");
+};
+
+export const getNumericUserId = (
+  user: AuthUser | null = getAuthUser()
+): number => {
+  const tokenPayload = getAuthToken()?.split(".")[1];
+  let tokenUserId = "";
+  if (tokenPayload) {
+    try {
+      const base64 = tokenPayload.replace(/-/g, "+").replace(/_/g, "/");
+      const paddedBase64 = base64.padEnd(
+        base64.length + ((4 - (base64.length % 4)) % 4),
+        "="
+      );
+      tokenUserId = String(JSON.parse(atob(paddedBase64))?.sub || "");
+    } catch {
+      tokenUserId = "";
+    }
+  }
+
+  const rawId = tokenUserId || String(user?.id_user || "");
+  if (/^\d+$/.test(rawId)) {
+    const numericId = Number(rawId);
+    if (Number.isSafeInteger(numericId) && numericId > 0) return numericId;
+  }
+  if (!rawId) {
+    throw new Error("ID pengguna tidak ditemukan pada sesi yang aktif.");
+  }
+
+  let hash = 2166136261;
+  for (let i = 0; i < rawId.length; i += 1) {
+    hash ^= rawId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return 1000 + (hash >>> 0) % 800000000;
 };
 
 /**
