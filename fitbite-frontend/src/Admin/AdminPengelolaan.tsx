@@ -448,10 +448,39 @@ const AdminPengelolaan: React.FC = () => {
 
   const filtered = (Array.isArray(foods) ? foods : []).filter(f => {
     if (!f) return false;
-    const name = String(f.nama || '').toLowerCase();
-    const kat = String(f.kategori || '').toLowerCase();
-    const q = String(search || '').toLowerCase();
-    const matchSearch = name.includes(q) || kat.includes(q);
+    const q = String(search || '').trim().toLowerCase();
+    let matchSearch = true;
+    if (q) {
+      const numTokens = (val: number | undefined | null) => {
+        if (val === undefined || val === null) return '';
+        const raw = String(val);
+        const formatted = fmt(val);
+        return `${raw} ${formatted} ${raw.replace('.', ',')} ${raw.replace(',', '.')}`;
+      };
+      const haystack = [
+        f.nama,
+        f.kategori,
+        f.sumber,
+        f.verifikasi,
+        numTokens(f.basis),
+        `${f.basis}g ${f.basis} g ${fmt(f.basis)}g ${fmt(f.basis)} g`,
+        numTokens(f.kkal),
+        `${f.kkal}kkal ${f.kkal} kkal ${f.kkal} kal`,
+        numTokens(f.protein),
+        numTokens(f.karbo),
+        numTokens(f.lemak),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      const tokens = q.split(/\s+/).filter(Boolean);
+      matchSearch = tokens.every(t => {
+        const altComma = t.replace('.', ',');
+        const altDot = t.replace(',', '.');
+        return haystack.includes(t) || haystack.includes(altComma) || haystack.includes(altDot);
+      });
+    }
     const matchKategori = filterKategori === 'semua' || f.kategori === filterKategori;
     const matchStatus =
       filterStatus === 'Semua' || (filterStatus === 'Aktif' ? Boolean(f.aktif) : !f.aktif);
@@ -599,7 +628,7 @@ const AdminPengelolaan: React.FC = () => {
                         <input
                           type="text"
                           data-testid="input-cari"
-                          placeholder="Cari nama atau kategori..."
+                          placeholder="Cari nama, kategori, basis (100), kkal, makro..."
                           value={search}
                           onChange={e => setSearch(e.target.value)}
                           className={`${getInputCls()} pr-9 transition-shadow focus:shadow-sm`}

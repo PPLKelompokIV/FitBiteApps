@@ -417,3 +417,144 @@ def rekomendasiMenu(
         "rekomendasi_menu": rekomendasi_per_slot[normalized_slot],
         "rekomendasi_per_slot": rekomendasi_per_slot,
     }
+
+
+def catatMenuRekomendasi(
+    db: Session,
+    slot_makan: str,
+    id_user: int = 1,
+    tanggal: Optional[date] = None,
+    id_catalog: Optional[str] = None,
+    nama_makanan: Optional[str] = None,
+    jumlah_porsi: float = 1.0,
+    berat_gram: Optional[float] = None,
+    kalori: Optional[float] = None,
+    protein_g: float = 0.0,
+    karbohidrat_g: float = 0.0,
+    lemak_g: float = 0.0,
+    tdee_dinamis: Optional[float] = None,
+) -> dict[str, Any]:
+    """
+    FIT-140: Menyimpan menu pilihan dari kartu Rekomendasi Menu langsung ke tabel food_logs
+    dengan metode_input='rekomendasi', lalu menghitung ulang sisa kuota kalori pada slot makan.
+    """
+    normalized_slot = normalize_slot_makan(slot_makan)
+    if jumlah_porsi is None or jumlah_porsi <= 0:
+        raise ValueError("Jumlah porsi harus lebih besar dari 0.")
+
+    effective_date = tanggal or date.today()
+    clean_catalog_id = id_catalog.strip() if isinstance(id_catalog, str) else None
+
+    if clean_catalog_id:
+        row = db.execute(
+            text(
+                """
+                SELECT
+                    id_catalog, nama_makanan, ukuran_sajian, berat_gram,
+                    kalori, protein_g, karbohidrat_g, lemak_g
+                FROM food_catalog
+                WHERE CAST(id_catalog AS TEXT) = :id_catalog
+                LIMIT 1
+                """
+            ),
+            {"id_catalog": clean_catalog_id},
+        ).mappings().first()
+
+        if row is None:
+            raise LookupError(
+                f"Menu dengan id_catalog '{clean_catalog_id}' tidak ditemukan di food_catalog."
+            )
+
+        nama = str(row["nama_makanan"])
+        base_gram = float(row["berat_gram"] or 100.0)
+        base_cal = float(row["kalori"])
+        base_prot = float(row["protein_g"] or 0.0)
+        base_carb = float(row["karbohidrat_g"] or 0.0)
+        base_fat = float(row["lemak_g"] or 0.0)
+        ukuran_sajian = str(row["ukuran_sajian"] or f"{round(base_gram)} g")
+    else:
+        if not nama_makanan or not nama_makanan.strip():
+            raise ValueError("Nama makanan wajib diisi jika id_catalog tidak disertakan.")
+        if kalori is None or kalori < 0:
+            raise ValueError("Nilai kalori harus bernilai 0 atau positif.")
+        if protein_g < 0 or karbohidrat_g < 0 or lemak_g < 0:
+            raise ValueError("Nilai makronutrien tidak boleh bernilai negatif.")
+
+        nama = nama_makanan.strip()
+        base_gram = float(berat_gram) if (berat_gram is not None and berat_gram > 0) else 100.0
+        base_cal = float(kalori)
+        base_prot = float(protein_g)
+        base_carb = float(karbohidrat_g)
+        base_fat = float(lemak_g)
+        ukuran_sajian = f"{round(base_gram)} g"
+
+    estimasi_gram = round(base_gram * jumlah_porsi, 1)
+    kalori_total = round(base_cal * jumlah_porsi, 1)
+    protein_total = round(base_prot * jumlah_porsi, 1)
+    karbo_total = round(base_carb * jumlah_porsi, 1)
+    lemak_total = round(base_fat * jumlah_porsi, 1)
+
+    numeric_catalog_id = (
+        int(clean_catalog_id)
+        if clean_catalog_id and clean_catalog_id.isdigit()
+        else None
+    )
+
+    new_log = FoodLog(
+        id_user=id_user,
+        id_catalog=numeric_catalog_id,
+        tanggal=effective_date,
+        slot_makan=normalized_slot,
+        metode_input="rekomendasi",
+        nama_makanan=nama,
+        estimasi_gram=estimasi_gram,
+        kalori=kalori_total,
+        protein_g=protein_total,
+        karbo_g=karbo_total,
+        lemak_g=lemak_total,
+        foto_url=None,
+    )
+    db.add(new_log)
+    db.commit()
+    db.refresh(new_log)
+
+    if tdee_dinamis is not None:
+        if tdee_dinamis <= 0:
+            raise ValueError("Nilai tdee_dinamis harus lebih besar dari 0 kkal.")
+        resolved_tdee = float(tdee_dinamis)
+    else:
+        resolved_tdee, _ = resolve_user_tdee_dinamis(
+            db=db,
+            id_user=id_user,
+            target_date=effective_date,
+        )
+
+    usage_per_slot = collect_daily_slot_usage(
+        db=db,
+        id_user=id_user,
+        target_date=effective_date,
+    )
+    alokasi = alokasiKaloriSlot(
+        tdee_dinamis=resolved_tdee,
+        terpakai_per_slot=usage_per_slot,
+    )
+
+    return {
+        "food_log": {
+            "id_food_log": new_log.id_food_log,
+            "id_user": new_log.id_user,
+            "id_catalog_ref": clean_catalog_id,
+            "tanggal": str(new_log.tanggal),
+            "slot_makan": new_log.slot_makan,
+            "metode_input": new_log.metode_input,
+            "nama_makanan": new_log.nama_makanan,
+            "ukuran_sajian": ukuran_sajian,
+            "estimasi_gram": new_log.estimasi_gram,
+            "kalori": new_log.kalori,
+            "protein_g": new_log.protein_g,
+            "karbo_g": new_log.karbo_g,
+            "lemak_g": new_log.lemak_g,
+        },
+        "slot_aktif": alokasi[normalized_slot],
+        "tdee_dinamis_kkal": round(resolved_tdee, 1),
+    }
