@@ -7,6 +7,7 @@ import {
   getNumericUserId,
 } from "../utils/auth";
 import { BarcodeScannerPanel } from "./BarcodeScannerPanel";
+import { resolveMenuImage } from "./menuImages";
 import fotoHidangan from "../assets/foto-hidangan.png";
 import fotoHidangan2 from "../assets/foto-hidangan-2.png";
 import fotoHidangan3 from "../assets/foto-hidangan-3.png";
