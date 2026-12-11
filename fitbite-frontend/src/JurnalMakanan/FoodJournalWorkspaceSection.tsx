@@ -7,6 +7,7 @@ import {
   getNumericUserId,
 } from "../utils/auth";
 import { BarcodeScannerPanel } from "./BarcodeScannerPanel";
+import { QuickAddFoodForm } from "./QuickAddFoodForm";
 import { resolveMenuImage } from "./menuImages";
 import fotoHidangan from "../assets/foto-hidangan.png";
 import fotoHidangan2 from "../assets/foto-hidangan-2.png";
@@ -1096,10 +1097,16 @@ function AddFoodPanel({
   const [qaName, setQaName] = useState("");
   const [qaPortion, setQaPortion] = useState("");
   const [qaCalories, setQaCalories] = useState("");
+  const [qaMealType, setQaMealType] = useState("Makan siang");
   const [qaProtein, setQaProtein] = useState("");
   const [qaCarb, setQaCarb] = useState("");
   const [qaFat, setQaFat] = useState("");
   const [qaError, setQaError] = useState("");
+
+  const handleSelectMealSlot = (slot: string) => {
+    setActiveMeal(slot);
+    setQaMealType(slot);
+  };
 
   // FIT-103: Debounce 300 ms untuk input kata kunci sebelum mengirim kueri ke backend
   useEffect(() => {
@@ -1275,11 +1282,15 @@ function AddFoodPanel({
       return;
     }
 
+    const targetMealType = mealTabs.includes(qaMealType)
+      ? qaMealType
+      : activeMeal;
+
     let p = 0;
     if (qaProtein.trim() !== "") {
       const parsedP = parseFloat(qaProtein.replace(",", "."));
       if (isNaN(parsedP) || parsedP < 0) {
-        setQaError("Nilai protein harus berupa angka positif.");
+        setQaError("Nilai protein tidak boleh bernilai negatif.");
         return;
       }
       p = parsedP;
@@ -1289,7 +1300,7 @@ function AddFoodPanel({
     if (qaCarb.trim() !== "") {
       const parsedK = parseFloat(qaCarb.replace(",", "."));
       if (isNaN(parsedK) || parsedK < 0) {
-        setQaError("Nilai karbohidrat harus berupa angka positif.");
+        setQaError("Nilai karbohidrat tidak boleh bernilai negatif.");
         return;
       }
       k = parsedK;
@@ -1299,14 +1310,14 @@ function AddFoodPanel({
     if (qaFat.trim() !== "") {
       const parsedL = parseFloat(qaFat.replace(",", "."));
       if (isNaN(parsedL) || parsedL < 0) {
-        setQaError("Nilai lemak harus berupa angka positif.");
+        setQaError("Nilai lemak tidak boleh bernilai negatif.");
         return;
       }
       l = parsedL;
     }
 
     const ok = await onSubmitFoodLog({
-      slotName: activeMeal,
+      slotName: targetMealType,
       method: "quick_add",
       name: trimmedName,
       portionMultiplier: 1,
@@ -1320,7 +1331,7 @@ function AddFoodPanel({
 
     if (ok) {
       setNotice(
-        `✓ ${trimmedName} (${Math.round(parsedCal)} kkal) berhasil dicatat ke ${activeMeal}!`
+        `✓ ${trimmedName} (${Math.round(parsedCal)} kkal) berhasil dicatat ke ${targetMealType}!`
       );
       setQaName("");
       setQaPortion("");
@@ -1366,7 +1377,7 @@ function AddFoodPanel({
         <SegmentedTabs
           values={mealTabs}
           selected={activeMeal}
-          onSelect={setActiveMeal}
+          onSelect={handleSelectMealSlot}
           testIdPrefix="slot-tab"
         />
         {activeTab === "Rekomendasi Menu" &&
@@ -1498,91 +1509,108 @@ function AddFoodPanel({
                   data-testid="daftar-kartu-saran-menu-tab"
                   className="flex w-full flex-col gap-2.5"
                 >
-                  {slotInfo.menus.map((menu) => (
-                    <article
-                      key={`${activeMeal}-${menu.title}`}
-                      data-testid="kartu-saran-menu-tab"
-                      className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#e1e7df] bg-[#f8faf6] p-3 transition-shadow hover:shadow-xs"
-                    >
-                      <div className="flex items-start gap-3">
-                        <img
-                          src={menu.image}
-                          alt={menu.title}
-                          className="h-16 w-16 shrink-0 rounded-[9px] object-cover"
-                        />
-                        <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] ${
-                                menu.fitsQuota
-                                  ? "bg-[#eaf3e9] text-[#167653]"
-                                  : "bg-[#fbf2e2] text-[#a86c24]"
-                              } ${semiboldClass}`}
+                  {slotInfo.menus.map((menu) => {
+                    const cardKey = `tab-${activeMeal}-${menu.title}`;
+                    const isLoggingThis = loggingMenuKey === cardKey;
+                    const isLoggedThis = justLoggedMenuKey === cardKey;
+                    return (
+                      <article
+                        key={`${activeMeal}-${menu.title}`}
+                        data-testid="kartu-saran-menu-tab"
+                        className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#e1e7df] bg-[#f8faf6] p-3 transition-shadow hover:shadow-xs"
+                      >
+                        <div className="flex items-start gap-3">
+                          <img
+                            src={menu.image}
+                            alt={menu.title}
+                            className="h-16 w-16 shrink-0 rounded-[9px] object-cover"
+                          />
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                                  menu.fitsQuota
+                                    ? "bg-[#eaf3e9] text-[#167653]"
+                                    : "bg-[#fbf2e2] text-[#a86c24]"
+                                } ${semiboldClass}`}
+                              >
+                                {menu.fitsQuota
+                                  ? "Pas dengan sisa kuota"
+                                  : "Opsi porsi ringan"}
+                              </span>
+                              <span
+                                className={`text-xs text-[#167653] ${boldClass}`}
+                              >
+                                {menu.cal} kkal
+                              </span>
+                            </div>
+                            <h4
+                              className={`text-[13px] leading-[19px] text-[#203d32] ${boldClass}`}
                             >
-                              {menu.fitsQuota
-                                ? "Pas dengan sisa kuota"
-                                : "Opsi porsi ringan"}
-                            </span>
-                            <span
-                              className={`text-xs text-[#167653] ${boldClass}`}
+                              {menu.title}
+                            </h4>
+                            <p
+                              className={`text-[11px] text-[#728078] ${textClass}`}
                             >
-                              {menu.cal} kkal
-                            </span>
-                          </div>
-                          <h4
-                            className={`text-[13px] leading-[19px] text-[#203d32] ${boldClass}`}
-                          >
-                            {menu.title}
-                          </h4>
-                          <p
-                            className={`text-[11px] text-[#728078] ${textClass}`}
-                          >
-                            {menu.servingLabel} ({menu.gram} g) • {menu.tag}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-[#5c6b62]">
-                            <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
-                              Protein {String(menu.prot).replace(".", ",")} g
-                            </span>
-                            <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
-                              Karbo {String(menu.carb).replace(".", ",")} g
-                            </span>
-                            <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
-                              Lemak {String(menu.fat).replace(".", ",")} g
-                            </span>
+                              {menu.servingLabel} ({menu.gram} g) • {menu.tag}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-[#5c6b62]">
+                              <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                                Protein {String(menu.prot).replace(".", ",")} g
+                              </span>
+                              <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                                Karbo {String(menu.carb).replace(".", ",")} g
+                              </span>
+                              <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                                Lemak {String(menu.fat).replace(".", ",")} g
+                              </span>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={savingLoading}
-                        onClick={async () => {
-                          setNotice("");
-                          const ok = await onSubmitFoodLog({
-                            slotName: activeMeal,
-                            method: "katalog",
-                            id_catalog: menu.id_catalog,
-                            name: menu.title,
-                            portionMultiplier: 1,
-                            baseGram: menu.gram,
-                            calPer100g: menu.cal,
-                            protPer100g: menu.prot,
-                            carbPer100g: menu.carb,
-                            fatPer100g: menu.fat,
-                            customDetail: `${menu.servingLabel} • ${menu.gram} g`,
-                          });
-                          if (ok) {
-                            setNotice(
-                              `✓ ${menu.title} (${menu.cal} kkal) berhasil dicatat ke ${activeMeal}!`
+                        <button
+                          type="button"
+                          data-testid="btn-pilih-catat-rekomendasi-tab"
+                          aria-label={`Pilih & Catat ${menu.title} ke Jurnal (${activeMeal})`}
+                          disabled={savingLoading || isLoggingThis}
+                          onClick={async () => {
+                            setNotice("");
+                            const ok = await onLogRecommendation(
+                              activeMeal,
+                              menu,
+                              cardKey
                             );
-                          }
-                        }}
-                        className={`flex min-h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[#167653] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 cursor-pointer ${semiboldClass}`}
-                      >
-                        <Plus className="h-3.5 w-3.5 shrink-0" />
-                        <span>Pilih &amp; catat ke {activeMeal}</span>
-                      </button>
-                    </article>
-                  ))}
+                            if (ok) {
+                              setNotice(
+                                `✓ ${menu.title} (${menu.cal} kkal) berhasil disimpan ke food_log (${activeMeal})!`
+                              );
+                            }
+                          }}
+                          className={`flex min-h-8 w-full items-center justify-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-white transition-colors disabled:opacity-60 cursor-pointer ${
+                            isLoggedThis
+                              ? "bg-[#125f43]"
+                              : "bg-[#167653] hover:bg-[#125f43]"
+                          } ${semiboldClass}`}
+                        >
+                          {isLoggingThis ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                              <span>Menyimpan...</span>
+                            </>
+                          ) : isLoggedThis ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 shrink-0" />
+                              <span>Tercatat ke Jurnal</span>
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="h-3.5 w-3.5 shrink-0" />
+                              <span>Pilih &amp; Catat ke Jurnal</span>
+                            </>
+                          )}
+                        </button>
+                      </article>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -1859,96 +1887,26 @@ function AddFoodPanel({
         )}
 
         {activeTab === "Quick Add" && (
-          <div className="flex w-full flex-col items-start gap-4">
-            <div className="flex w-full flex-col gap-1">
-              <span
-                className={`text-[13px] leading-[19.5px] text-[#203d32] ${semiboldClass}`}
-              >
-                Catat Makanan Cepat (Quick Add)
-              </span>
-              <p
-                className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
-              >
-                Masukkan nama makanan, kalori, dan makro opsional untuk dicatat
-                ke <strong>{activeMeal}</strong>.
-              </p>
-            </div>
-
-            <div className="flex w-full flex-col gap-3">
-              <Field
-                label="Nama makanan *"
-                value={qaName}
-                onChange={setQaName}
-                placeholder="cth. Jus alpukat, Pisang goreng, Kopi latte"
-              />
-              <div className="flex w-full items-end gap-3.5">
-                <Field
-                  label="Porsi / Takaran (opsional)"
-                  value={qaPortion}
-                  onChange={setQaPortion}
-                  placeholder="cth. 1 gelas, 1 porsi, 150 g"
-                />
-                <div className="w-[145px]">
-                  <Field
-                    label="Kalori *"
-                    value={qaCalories}
-                    onChange={setQaCalories}
-                    type="number"
-                    min="0"
-                    step="any"
-                    unit="kkal"
-                    placeholder="150"
-                  />
-                </div>
-              </div>
-              <div className="flex w-full items-end gap-2.5">
-                <Field
-                  label="Protein (opsional)"
-                  value={qaProtein}
-                  onChange={setQaProtein}
-                  type="number"
-                  min="0"
-                  step="any"
-                  unit="g"
-                  placeholder="0"
-                />
-                <Field
-                  label="Karbo (opsional)"
-                  value={qaCarb}
-                  onChange={setQaCarb}
-                  type="number"
-                  min="0"
-                  step="any"
-                  unit="g"
-                  placeholder="0"
-                />
-                <Field
-                  label="Lemak (opsional)"
-                  value={qaFat}
-                  onChange={setQaFat}
-                  type="number"
-                  min="0"
-                  step="any"
-                  unit="g"
-                  placeholder="0"
-                />
-              </div>
-            </div>
-
-            {qaError && (
-              <p className="text-xs text-red-600 font-medium">{qaError}</p>
-            )}
-
-            <button
-              type="button"
-              disabled={savingLoading}
-              onClick={handleExecuteQuickAdd}
-              className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-[#167653] px-[18px] py-[11px] text-sm leading-[21px] text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 cursor-pointer ${semiboldClass}`}
-            >
-              <Plus className="h-[17px] w-[17px]" />
-              Tambah ke {activeMeal}
-            </button>
-          </div>
+          <QuickAddFoodForm
+            variant="tab"
+            name={qaName}
+            onNameChange={setQaName}
+            portion={qaPortion}
+            onPortionChange={setQaPortion}
+            calories={qaCalories}
+            onCaloriesChange={setQaCalories}
+            mealType={qaMealType}
+            onMealTypeChange={handleSelectMealSlot}
+            protein={qaProtein}
+            onProteinChange={setQaProtein}
+            carb={qaCarb}
+            onCarbChange={setQaCarb}
+            fat={qaFat}
+            onFatChange={setQaFat}
+            errorMessage={qaError}
+            savingLoading={savingLoading}
+            onSubmit={handleExecuteQuickAdd}
+          />
         )}
 
         {activeTab === "Foto AI" && (
@@ -2001,84 +1959,26 @@ function AddFoodPanel({
             Alternatif saat makanan belum ada di katalog.
           </p>
         </header>
-        <div className="flex w-full flex-col items-start gap-3">
-          <div className="flex w-full items-center justify-between">
-            <h3
-              className={`text-sm leading-[21px] text-[#203d32] ${boldClass}`}
-            >
-              Quick Add
-            </h3>
-            <span
-              className={`rounded-full bg-[#f0f3ec] px-2.5 py-1 text-[11px] text-[#728078] ${semiboldClass}`}
-            >
-              Target: {activeMeal}
-            </span>
-          </div>
-          <div className="flex w-full items-end gap-3">
-            <Field
-              label="Nama makanan *"
-              value={qaName}
-              onChange={setQaName}
-              placeholder="cth. Jus jambu tanpa gula"
-            />
-            <div className="w-[145px]">
-              <Field
-                label="Kalori *"
-                value={qaCalories}
-                onChange={setQaCalories}
-                type="number"
-                min="0"
-                step="any"
-                unit="kkal"
-                placeholder="90"
-              />
-            </div>
-          </div>
-          <div className="flex w-full items-end gap-2.5">
-            <Field
-              label="Protein (opsional)"
-              value={qaProtein}
-              onChange={setQaProtein}
-              type="number"
-              min="0"
-              step="any"
-              unit="g"
-              placeholder="0"
-            />
-            <Field
-              label="Karbo (opsional)"
-              value={qaCarb}
-              onChange={setQaCarb}
-              type="number"
-              min="0"
-              step="any"
-              unit="g"
-              placeholder="0"
-            />
-            <Field
-              label="Lemak (opsional)"
-              value={qaFat}
-              onChange={setQaFat}
-              type="number"
-              min="0"
-              step="any"
-              unit="g"
-              placeholder="0"
-            />
-          </div>
-          {qaError && (
-            <p className="text-xs text-red-600 font-medium">{qaError}</p>
-          )}
-          <button
-            type="button"
-            disabled={savingLoading}
-            onClick={handleExecuteQuickAdd}
-            className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-solid border-[#167653] bg-white px-[18px] py-[11px] text-sm text-[#167653] transition-colors hover:bg-[#eaf3e9] cursor-pointer ${semiboldClass}`}
-          >
-            <Plus className="h-4 w-4" />
-            Catat manual ke {activeMeal}
-          </button>
-        </div>
+        <QuickAddFoodForm
+          variant="card"
+          name={qaName}
+          onNameChange={setQaName}
+          portion={qaPortion}
+          onPortionChange={setQaPortion}
+          calories={qaCalories}
+          onCaloriesChange={setQaCalories}
+          mealType={qaMealType}
+          onMealTypeChange={handleSelectMealSlot}
+          protein={qaProtein}
+          onProteinChange={setQaProtein}
+          carb={qaCarb}
+          onCarbChange={setQaCarb}
+          fat={qaFat}
+          onFatChange={setQaFat}
+          errorMessage={qaError}
+          savingLoading={savingLoading}
+          onSubmit={handleExecuteQuickAdd}
+        />
         <div className="h-px w-full bg-[#e1e7df]" />
         <div className="flex w-full flex-col items-start gap-2.5">
           <div className="flex w-full items-center gap-3">
