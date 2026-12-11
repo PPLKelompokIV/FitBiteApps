@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import { ChevronDown, Loader2, Plus, Zap } from "lucide-react";
+import { CheckCircle2, ChevronDown, Loader2, Plus, Zap } from "lucide-react";
 
 export type QuickAddMealOption = {
   value: string;
@@ -85,6 +85,7 @@ export type QuickAddFoodFormProps = {
   fat: string;
   onFatChange: (value: string) => void;
   errorMessage: string;
+  successMessage?: string;
   savingLoading: boolean;
   onSubmit: () => void | Promise<void>;
 };
@@ -111,6 +112,7 @@ export function QuickAddFoodForm({
   fat,
   onFatChange,
   errorMessage,
+  successMessage,
   savingLoading,
   onSubmit,
 }: QuickAddFoodFormProps) {
@@ -276,6 +278,18 @@ export function QuickAddFoodForm({
         >
           {errorMessage}
         </p>
+      )}
+
+      {successMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid={`success-${prefix}`}
+          className="flex w-full items-center gap-2 rounded-[10px] border border-[#cce1d8] bg-[#eaf3e9] px-3 py-2 text-xs font-semibold text-[#167653]"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#167653]" />
+          <span>{successMessage}</span>
+        </div>
       )}
 
       <button

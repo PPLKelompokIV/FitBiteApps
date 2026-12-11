@@ -1042,6 +1042,7 @@ function AddFoodPanel({
   savingLoading,
   mealsList,
   dailyTargetCal = 1958,
+  todayTotalCalories,
   apiMenusBySlot,
 }: {
   onSubmitFoodLog: (payload: {
@@ -1068,6 +1069,7 @@ function AddFoodPanel({
   savingLoading: boolean;
   mealsList: Meal[];
   dailyTargetCal?: number;
+  todayTotalCalories?: number;
   apiMenusBySlot?: Record<string, MenuRecommendationItem[]>;
 }) {
   const navigate = useNavigate();
@@ -1102,6 +1104,10 @@ function AddFoodPanel({
   const [qaCarb, setQaCarb] = useState("");
   const [qaFat, setQaFat] = useState("");
   const [qaError, setQaError] = useState("");
+  const [qaSuccess, setQaSuccess] = useState<{
+    source: "tab" | "card";
+    message: string;
+  } | null>(null);
 
   const handleSelectMealSlot = (slot: string) => {
     setActiveMeal(slot);
@@ -1267,8 +1273,9 @@ function AddFoodPanel({
     }
   };
 
-  const handleExecuteQuickAdd = async () => {
+  const handleExecuteQuickAdd = async (source: "tab" | "card" = "tab") => {
     setQaError("");
+    setQaSuccess(null);
     setNotice("");
     const trimmedName = qaName.trim();
     if (!trimmedName) {
@@ -1330,9 +1337,10 @@ function AddFoodPanel({
     });
 
     if (ok) {
-      setNotice(
-        `✓ ${trimmedName} (${Math.round(parsedCal)} kkal) berhasil dicatat ke ${targetMealType}!`
-      );
+      const addedCal = Math.round(parsedCal);
+      const nextTotal = Math.round((todayTotalCalories ?? 0) + addedCal);
+      const successMsg = `${trimmedName} (+${addedCal} kkal) berhasil disimpan ke ${targetMealType}. Today's Total: ${nextTotal.toLocaleString("id-ID")} kkal.`;
+      setQaSuccess({ source, message: successMsg });
       setQaName("");
       setQaPortion("");
       setQaCalories("");
@@ -1904,8 +1912,11 @@ function AddFoodPanel({
             fat={qaFat}
             onFatChange={setQaFat}
             errorMessage={qaError}
+            successMessage={
+              qaSuccess?.source === "tab" ? qaSuccess.message : undefined
+            }
             savingLoading={savingLoading}
-            onSubmit={handleExecuteQuickAdd}
+            onSubmit={() => handleExecuteQuickAdd("tab")}
           />
         )}
 
@@ -1976,8 +1987,11 @@ function AddFoodPanel({
           fat={qaFat}
           onFatChange={setQaFat}
           errorMessage={qaError}
+          successMessage={
+            qaSuccess?.source === "card" ? qaSuccess.message : undefined
+          }
           savingLoading={savingLoading}
-          onSubmit={handleExecuteQuickAdd}
+          onSubmit={() => handleExecuteQuickAdd("card")}
         />
         <div className="h-px w-full bg-[#e1e7df]" />
         <div className="flex w-full flex-col items-start gap-2.5">
@@ -2122,40 +2136,87 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   );
 
   const [dailySummary, setDailySummary] = useState({
+    totalCalNum: 0,
+    targetCalNum: 1958,
+    progressPercent: 0,
     totalCalories: "0 kkal",
     protein: "0 / 100 g",
     karbo: "0 / 190 g",
     lemak: "0 / 60 g",
     sisaEnergi: "1.958 kkal",
   });
+  const [lastAddedDelta, setLastAddedDelta] = useState<{
+    cal: number;
+    name: string;
+  } | null>(null);
 
-  const updateSummaryFromMeals = (meals: Meal[], targetOverride?: number) => {
+  const flashTodayTotalDelta = (addedCal: number, itemName: string) => {
+    const rounded = Math.round(addedCal);
+    if (rounded <= 0) return;
+    setLastAddedDelta({ cal: rounded, name: itemName });
+    window.setTimeout(() => {
+      setLastAddedDelta((prev) =>
+        prev && prev.cal === rounded && prev.name === itemName ? null : prev
+      );
+    }, 4500);
+  };
+
+  const updateSummaryFromMeals = (
+    meals: Meal[],
+    targetOverride?: number,
+    serverTotals?: {
+      total_kalori_kkal?: number;
+      total_protein_g?: number;
+      total_karbo_g?: number;
+      total_lemak_g?: number;
+    }
+  ): number => {
     let totalCal = 0;
     let totalProt = 0;
     let totalCarb = 0;
     let totalFat = 0;
 
-    meals.forEach((m) => {
-      m.items.forEach((it) => {
-        totalCal += Math.max(0, parseFloat(it.calories) || 0);
-        if (it.nutrients && it.nutrients.length === 3) {
-          totalProt += Math.max(0, Number(it.nutrients[0]) || 0);
-          totalCarb += Math.max(0, Number(it.nutrients[1]) || 0);
-          totalFat += Math.max(0, Number(it.nutrients[2]) || 0);
-        }
+    if (
+      serverTotals &&
+      typeof serverTotals.total_kalori_kkal === "number" &&
+      Number.isFinite(serverTotals.total_kalori_kkal)
+    ) {
+      totalCal = Math.max(0, serverTotals.total_kalori_kkal);
+      totalProt = Math.max(0, Number(serverTotals.total_protein_g) || 0);
+      totalCarb = Math.max(0, Number(serverTotals.total_karbo_g) || 0);
+      totalFat = Math.max(0, Number(serverTotals.total_lemak_g) || 0);
+    } else {
+      meals.forEach((m) => {
+        m.items.forEach((it) => {
+          totalCal += Math.max(0, parseFloat(it.calories) || 0);
+          if (it.nutrients && it.nutrients.length === 3) {
+            totalProt += Math.max(0, Number(it.nutrients[0]) || 0);
+            totalCarb += Math.max(0, Number(it.nutrients[1]) || 0);
+            totalFat += Math.max(0, Number(it.nutrients[2]) || 0);
+          }
+        });
       });
-    });
+    }
 
+    const roundedTotalCal = Math.round(totalCal);
     const targetCal = Math.round(targetOverride ?? apiTdeeDinamis ?? 1958);
-    const sisa = Math.max(0, targetCal - Math.round(totalCal));
+    const sisa = Math.max(0, targetCal - roundedTotalCal);
+    const progressPercent =
+      targetCal > 0
+        ? Math.min(100, Math.round((roundedTotalCal / targetCal) * 100))
+        : 0;
 
     setDailySummary({
-      totalCalories: `${Math.round(totalCal).toLocaleString("id-ID")} kkal`,
+      totalCalNum: roundedTotalCal,
+      targetCalNum: targetCal,
+      progressPercent,
+      totalCalories: `${roundedTotalCal.toLocaleString("id-ID")} kkal`,
       protein: `${Math.round(totalProt)} / 100 g`,
       karbo: `${Math.round(totalCarb)} / 190 g`,
       lemak: `${Math.round(totalFat)} / 60 g`,
       sisaEnergi: `${sisa.toLocaleString("id-ID")} kkal`,
     });
+    return roundedTotalCal;
   };
 
   useEffect(() => {
@@ -2398,13 +2459,17 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       });
 
       setMealsList(newMeals);
-      updateSummaryFromMeals(newMeals);
+      const updatedTotalCal = updateSummaryFromMeals(
+        newMeals,
+        apiTdeeDinamis,
+        response.data?.ringkasan_harian
+      );
+      flashTodayTotalDelta(Number(newMealItem.calories), newMealItem.name);
       window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
 
       showToast(
         "Berhasil Dicatat ke Jurnal",
-        response.data?.message ||
-          `${newMealItem.name} (${newMealItem.calories} kkal) ditambahkan ke ${payload.slotName}.`,
+        `${newMealItem.name} (+${newMealItem.calories} kkal) disimpan ke ${payload.slotName} • Today's Total: ${updatedTotalCal.toLocaleString("id-ID")} kkal.`,
         "success"
       );
       return true;
@@ -2472,6 +2537,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
 
       setMealsList(newMeals);
       updateSummaryFromMeals(newMeals, apiTdeeDinamis);
+      flashTodayTotalDelta(Number(newMealItem.calories), newMealItem.name);
       setJustLoggedMenuKey(cardKey);
       window.setTimeout(() => {
         setJustLoggedMenuKey((prev) => (prev === cardKey ? null : prev));
@@ -2502,6 +2568,9 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     <main className="relative flex h-screen min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#f8faf6]">
       <aside
         aria-live="polite"
+        data-testid="toast-notification"
+        data-toast-type={toast.type}
+        data-toast-visible={toast.show ? "true" : "false"}
         className={`fixed top-6 right-8 z-50 flex items-start gap-3.5 rounded-[14px] border px-4 py-3.5 shadow-[0_8px_24px_rgba(22,118,83,0.14)] transition-all duration-300 ease-out ${
           toast.show
             ? "translate-y-0 opacity-100 scale-100"
@@ -2687,29 +2756,76 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         </section>
 
         <section
-          className="flex w-full items-start rounded-[18px] bg-[#124b39] p-[22px] shadow-sm"
+          data-testid="todays-total-indicator"
+          className={`flex w-full flex-col gap-4 rounded-[18px] bg-[#124b39] p-[22px] shadow-sm transition-all duration-300 ${
+            lastAddedDelta ? "ring-2 ring-[#7ad39c] shadow-[0_0_0_4px_rgba(122,211,156,0.18)]" : ""
+          }`}
           aria-label="Ringkasan nutrisi"
         >
-          {[
-            ["Kalori masuk", dailySummary.totalCalories],
-            ["Protein", dailySummary.protein],
-            ["Karbohidrat", dailySummary.karbo],
-            ["Lemak", dailySummary.lemak],
-            ["Sisa energi", dailySummary.sisaEnergi],
-          ].map(([label, value]) => (
-            <div key={label} className="flex flex-1 flex-col gap-[5px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`text-[11px] leading-[16.5px] text-[#c1d4c8] ${textClass}`}
+                className={`text-xs uppercase tracking-wider text-[#c1d4c8] ${semiboldClass}`}
               >
-                {label}
+                Today&apos;s Total
               </span>
-              <strong
-                className={`text-[21px] leading-[31.5px] text-white ${textClass}`}
-              >
-                {value}
-              </strong>
+              <span className="text-[11px] text-white/60">
+                • {formattedDateShort}
+              </span>
+              {lastAddedDelta && (
+                <span
+                  data-testid="todays-total-delta"
+                  className={`inline-flex items-center gap-1 rounded-full bg-[#7ad39c]/20 px-2.5 py-0.5 text-[11px] text-[#b9f6ce] ${semiboldClass}`}
+                >
+                  +{lastAddedDelta.cal} kkal ({lastAddedDelta.name})
+                </span>
+              )}
             </div>
-          ))}
+            <span
+              data-testid="todays-total-progress-label"
+              className={`text-[11px] text-[#c1d4c8] ${semiboldClass}`}
+            >
+              {dailySummary.totalCalNum.toLocaleString("id-ID")} /{" "}
+              {dailySummary.targetCalNum.toLocaleString("id-ID")} kkal (
+              {dailySummary.progressPercent}%)
+            </span>
+          </div>
+
+          <div className="grid w-full grid-cols-2 sm:grid-cols-5 gap-4">
+            {[
+              [
+                "Kalori masuk",
+                dailySummary.totalCalories,
+                "todays-total-calories",
+              ],
+              ["Protein", dailySummary.protein, "todays-total-protein"],
+              ["Karbohidrat", dailySummary.karbo, "todays-total-karbo"],
+              ["Lemak", dailySummary.lemak, "todays-total-lemak"],
+              ["Sisa energi", dailySummary.sisaEnergi, "todays-total-sisa"],
+            ].map(([label, value, testId]) => (
+              <div key={label} className="flex flex-1 flex-col gap-[5px]">
+                <span
+                  className={`text-[11px] leading-[16.5px] text-[#c1d4c8] ${textClass}`}
+                >
+                  {label}
+                </span>
+                <strong
+                  data-testid={testId}
+                  className={`text-[21px] leading-[31.5px] text-white ${textClass}`}
+                >
+                  {value}
+                </strong>
+              </div>
+            ))}
+          </div>
+
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+            <div
+              data-testid="todays-total-progress-bar"
+              className="h-full rounded-full bg-[#7ad39c] transition-all duration-500 ease-out"
+              style={{ width: `${dailySummary.progressPercent}%` }}
+            />
+          </div>
         </section>
 
         <section className="flex w-full items-start gap-6">
@@ -2742,6 +2858,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
               savingLoading={savingLoading}
               mealsList={mealsList}
               dailyTargetCal={apiTdeeDinamis}
+              todayTotalCalories={dailySummary.totalCalNum}
               apiMenusBySlot={apiMenusBySlot}
             />
           </div>
