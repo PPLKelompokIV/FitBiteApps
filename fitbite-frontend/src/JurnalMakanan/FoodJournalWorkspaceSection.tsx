@@ -2306,9 +2306,12 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     try {
       const isBarcodeMethod =
         payload.method === "barcode" && Boolean(payload.barcode);
+      const isQuickAddMethod = payload.method === "quick_add";
       const endpoint = isBarcodeMethod
         ? "http://127.0.0.1:8000/api/foods/barcode/log"
-        : "http://127.0.0.1:8000/api/food-logs";
+        : isQuickAddMethod
+          ? "http://127.0.0.1:8000/api/food-logs/quick-add"
+          : "http://127.0.0.1:8000/api/food-logs";
       const requestBody = isBarcodeMethod
         ? {
             id_user: numericUserId,
@@ -2324,21 +2327,36 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
             karbo_per_sajian: payload.carbPer100g,
             lemak_per_sajian: payload.fatPer100g,
           }
-        : {
-            id_user: numericUserId,
-            id_catalog:
-              typeof payload.id_catalog === "number" ? payload.id_catalog : null,
-            tanggal: selectedDate,
-            slot_makan: payload.slotName,
-            metode_input: payload.method,
-            nama_makanan: payload.name,
-            jumlah_porsi: payload.portionMultiplier,
-            basis_gram: payload.baseGram,
-            kalori_per_100g: payload.calPer100g,
-            protein_per_100g: payload.protPer100g,
-            karbo_per_100g: payload.carbPer100g,
-            lemak_per_100g: payload.fatPer100g,
-          };
+        : isQuickAddMethod
+          ? {
+              id_user: numericUserId,
+              tanggal: selectedDate,
+              slot_makan: payload.slotName,
+              nama_makanan: payload.name,
+              kalori: payload.calPer100g,
+              protein_g: payload.protPer100g,
+              karbo_g: payload.carbPer100g,
+              lemak_g: payload.fatPer100g,
+              estimasi_gram: payload.baseGram,
+              catatan_porsi: payload.customDetail,
+            }
+          : {
+              id_user: numericUserId,
+              id_catalog:
+                typeof payload.id_catalog === "number"
+                  ? payload.id_catalog
+                  : null,
+              tanggal: selectedDate,
+              slot_makan: payload.slotName,
+              metode_input: payload.method,
+              nama_makanan: payload.name,
+              jumlah_porsi: payload.portionMultiplier,
+              basis_gram: payload.baseGram,
+              kalori_per_100g: payload.calPer100g,
+              protein_per_100g: payload.protPer100g,
+              karbo_per_100g: payload.carbPer100g,
+              lemak_per_100g: payload.fatPer100g,
+            };
       const response = await axios.post(endpoint, requestBody);
 
       const savedRow = response.data?.data;
