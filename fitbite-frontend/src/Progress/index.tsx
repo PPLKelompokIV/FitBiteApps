@@ -23,16 +23,44 @@ import {
   YAxis,
 } from 'recharts';
 import { HealthAppSidebarSection } from '../FotoAi/HealthAppSidebarSection';
+import { getAuthUser, getNumericUserId } from '../utils/auth';
 
 interface DailyData {
   date: string;
-  weight: number;
+  weight: number | null;
   intake: number;
   burned: number;
   waterPct: number;
   waterMl: number;
   waterTarget: number;
   isOngoing?: boolean;
+  hasCalorieLog?: boolean;
+  hasActivityLog?: boolean;
+  hasWaterLog?: boolean;
+}
+
+interface AnalyticsTrendPoint {
+  tanggal: string;
+  berat_badan_kg: number | null;
+  kalori_masuk: number;
+  kalori_terbakar: number;
+  air_masuk_ml: number;
+  target_air_ml: number;
+  persentase_hidrasi: number;
+  ada_catatan_kalori: boolean;
+  ada_catatan_hidrasi: boolean;
+}
+
+interface AnalyticsTrendsResponse {
+  has_data: boolean;
+  start_date: string;
+  end_date: string;
+  ringkasan: {
+    berat_badan: {
+      target_berat_kg: number | null;
+    };
+  };
+  tren_harian: AnalyticsTrendPoint[];
 }
 
 const mockData14Days: DailyData[] = [
@@ -100,7 +128,11 @@ export default function ProgresPage() {
   const [selectedRange, setSelectedRange] = useState<'7 hari' | '14 hari' | '30 hari'>('14 hari');
   const [progressData, setProgressData] = useState<DailyData[]>(mockData14Days);
   const [isSampleData, setIsSampleData] = useState(true);
+  const [hasHistoricalData, setHasHistoricalData] = useState(false);
+  const [dateRange, setDateRange] = useState<{ start: string; end: string } | null>(null);
+  const [goalWeight, setGoalWeight] = useState(60);
   const days = daysByRange[selectedRange];
+  const period = `${days}d`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -108,17 +140,51 @@ export default function ProgresPage() {
 
     const loadProgress = async () => {
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/progress?days=${days}`, {
-          signal: controller.signal,
+        const user = getAuthUser();
+        if (!user) throw new Error('Sesi pengguna tidak ditemukan.');
+        const params = new URLSearchParams({
+          id_user: String(getNumericUserId()),
+          profile_user_id: user.id_user,
+          period,
         });
+        const response = await fetch(
+          `http://127.0.0.1:8000/api/analytics/trends?${params.toString()}`,
+          { signal: controller.signal },
+        );
         if (!response.ok) throw new Error(`Server mengembalikan ${response.status}`);
 
-        const data: unknown = await response.json();
-        if (!Array.isArray(data) || data.length === 0) {
-          throw new Error('Data progres dari server kosong atau formatnya tidak valid');
+        const data: AnalyticsTrendsResponse = await response.json();
+        if (!Array.isArray(data.tren_harian) || data.tren_harian.length === 0) {
+          throw new Error('Data tren dari server kosong atau formatnya tidak valid');
         }
 
-        setProgressData(data.slice(-days) as DailyData[]);
+        setDateRange({ start: data.start_date, end: data.end_date });
+        setHasHistoricalData(data.has_data);
+        if (typeof data.ringkasan?.berat_badan?.target_berat_kg === 'number') {
+          setGoalWeight(data.ringkasan.berat_badan.target_berat_kg);
+        }
+        const now = new Date();
+        const today = [
+          now.getFullYear(),
+          String(now.getMonth() + 1).padStart(2, '0'),
+          String(now.getDate()).padStart(2, '0'),
+        ].join('-');
+        setProgressData(data.tren_harian.map((point) => {
+          const date = new Date(`${point.tanggal}T00:00:00`);
+          return {
+            date: date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
+            weight: point.berat_badan_kg,
+            intake: point.kalori_masuk,
+            burned: point.kalori_terbakar,
+            waterPct: point.persentase_hidrasi,
+            waterMl: point.air_masuk_ml,
+            waterTarget: point.target_air_ml,
+            isOngoing: point.tanggal === today,
+            hasCalorieLog: point.ada_catatan_kalori,
+            hasActivityLog: point.kalori_terbakar > 0,
+            hasWaterLog: point.ada_catatan_hidrasi,
+          };
+        }));
         setIsSampleData(false);
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -126,38 +192,66 @@ export default function ProgresPage() {
         console.warn('Data progres tidak tersedia; menampilkan data contoh.', error);
         setProgressData(fallbackData);
         setIsSampleData(true);
+        setHasHistoricalData(false);
+        setDateRange(null);
+        setGoalWeight(60);
       }
     };
 
     void loadProgress();
     return () => controller.abort();
-  }, [days]);
+  }, [days, period]);
 
   const visibleProgressData = progressData.slice(-days);
   const latestData = visibleProgressData[visibleProgressData.length - 1];
-  const firstData = visibleProgressData[0];
-  const average = (selectValue: (day: DailyData) => number) =>
-    visibleProgressData.length
-      ? visibleProgressData.reduce((total, day) => total + selectValue(day), 0) / visibleProgressData.length
+  const weightData = visibleProgressData.filter(
+    (day): day is DailyData & { weight: number } => day.weight !== null,
+  );
+  const firstWeightData = weightData[0];
+  const latestWeightData = weightData[weightData.length - 1];
+  const average = (selectValue: (day: DailyData) => number, includeDay?: (day: DailyData) => boolean) => {
+    const daysToAverage = includeDay ? visibleProgressData.filter(includeDay) : visibleProgressData;
+    return daysToAverage.length
+      ? daysToAverage.reduce((total, day) => total + selectValue(day), 0) / daysToAverage.length
       : 0;
+  };
   const formatNumber = (value: number, maximumFractionDigits = 0) =>
     value.toLocaleString('id-ID', {
       minimumFractionDigits: maximumFractionDigits,
       maximumFractionDigits,
     });
-  const averageIntake = average((day) => day.intake);
-  const averageBurned = average((day) => day.burned);
-  const averageHydration = average((day) => day.waterPct);
-  const weightChange = latestData && firstData ? latestData.weight - firstData.weight : 0;
-  const goalWeight = 60;
-  const startingWeight = firstData?.weight ?? goalWeight;
+  const averageIntake = average((day) => day.intake, (day) => day.hasCalorieLog !== false);
+  const averageBurned = average((day) => day.burned, (day) => day.hasActivityLog !== false);
+  const averageHydration = average((day) => day.waterPct, (day) => day.hasWaterLog !== false);
+  const weightChange = firstWeightData && latestWeightData
+    ? latestWeightData.weight - firstWeightData.weight
+    : 0;
+  const startingWeight = firstWeightData?.weight ?? goalWeight;
   const goalDistance = startingWeight - goalWeight;
-  const goalProgress = latestData
+  const goalProgress = latestWeightData
     ? goalDistance <= 0
       ? 100
-      : Math.max(0, Math.min(100, ((startingWeight - latestData.weight) / goalDistance) * 100))
+      : Math.max(0, Math.min(100, ((startingWeight - latestWeightData.weight) / goalDistance) * 100))
     : 0;
   const rangeLabel = `selama ${selectedRange}`;
+  const formattedDateRange = dateRange
+    ? (() => {
+        const start = new Date(`${dateRange.start}T00:00:00`);
+        const end = new Date(`${dateRange.end}T00:00:00`);
+        const sameMonth =
+          start.getFullYear() === end.getFullYear() && start.getMonth() === end.getMonth();
+        const startLabel = start.toLocaleDateString(
+          'id-ID',
+          sameMonth ? { day: 'numeric' } : { day: 'numeric', month: 'long' },
+        );
+        const endLabel = end.toLocaleDateString('id-ID', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        });
+        return `${startLabel}–${endLabel}`;
+      })()
+    : null;
   const trendLabel =
     Math.abs(weightChange) < 0.05
       ? 'Tren relatif stabil'
@@ -186,7 +280,7 @@ export default function ProgresPage() {
 
           <div className="flex items-center gap-4">
             <span className="px-3 py-1 rounded-full bg-[#ECEFE9] text-[#5C6B63] text-xs font-medium">
-              {isSampleData ? 'Data contoh' : 'Data tersinkron'}
+              {isSampleData ? 'Data contoh' : hasHistoricalData ? 'Data tersinkron' : 'Belum ada catatan'}
             </span>
             <button
               onClick={() => navigate('/profil-pengingat')}
@@ -213,7 +307,9 @@ export default function ProgresPage() {
                 Perubahan kecil, terlihat lebih jelas.
               </h1>
               <p className="mt-1 text-[13px] text-[#728078]">
-                6–19 Oktober 2026 • Tren dari data yang kamu catat, bukan penilaian kesehatan.
+                {formattedDateRange
+                  ? `${formattedDateRange} • Tren dari data yang kamu catat, bukan penilaian kesehatan.`
+                  : 'Tren dari data yang kamu catat, bukan penilaian kesehatan.'}
               </p>
             </div>
 
@@ -245,7 +341,7 @@ export default function ProgresPage() {
                 <Scale className="w-4 h-4 text-[#1B6B45]" />
               </div>
               <div className="text-2xl font-bold text-[#172820] mb-1.5">
-                {formatNumber(latestData?.weight ?? 0, 1)} kg
+                {latestWeightData ? `${formatNumber(latestWeightData.weight, 1)} kg` : '—'}
               </div>
               <div className="text-[11px] text-[#546B5E]">
                 {weightChange > 0 ? '+' : ''}{formatNumber(weightChange, 1)} kg {weightChange < 0 ? 'turun' : weightChange > 0 ? 'naik' : 'berubah'} {rangeLabel}
@@ -328,7 +424,7 @@ export default function ProgresPage() {
                 <div className="mt-6">
                   <div className="flex justify-between text-xs mb-2">
                     <span className="font-medium text-[#3B4B43]">
-                      Perjalanan dari {formatNumber(firstData?.weight ?? 0, 1)} kg
+                      Perjalanan dari {firstWeightData ? `${formatNumber(firstWeightData.weight, 1)} kg` : '—'}
                     </span>
                     <span className="text-[#7D8C84] font-medium">{formatNumber(goalProgress)}%</span>
                   </div>
@@ -341,13 +437,17 @@ export default function ProgresPage() {
                   <div>
                     <div className="text-[11px] text-[#8C9A91]">Sudah berubah</div>
                     <div className="text-base font-bold text-[#172820] mt-0.5">
-                      {formatNumber(Math.abs(firstData && latestData ? firstData.weight - latestData.weight : 0), 1)} kg
+                      {firstWeightData && latestWeightData
+                        ? `${formatNumber(Math.abs(firstWeightData.weight - latestWeightData.weight), 1)} kg`
+                        : '—'}
                     </div>
                   </div>
                   <div>
                     <div className="text-[11px] text-[#8C9A91]">Menuju target</div>
                     <div className="text-base font-bold text-[#172820] mt-0.5">
-                      {formatNumber(Math.max(0, (latestData?.weight ?? goalWeight) - goalWeight), 1)} kg
+                      {latestWeightData
+                        ? `${formatNumber(Math.max(0, latestWeightData.weight - goalWeight), 1)} kg`
+                        : '—'}
                     </div>
                   </div>
                 </div>
@@ -486,8 +586,10 @@ export default function ProgresPage() {
             <TrendingUp className="w-4 h-4 text-[#1B6B45] shrink-0 mt-0.5 sm:mt-0" />
             <p className="text-xs text-[#2E5440]">
               {isSampleData
-                ? `Data contoh yang tersedia berisi ${visibleProgressData.length} catatan untuk ${selectedRange}. Hubungkan data progres agar analitik mencerminkan catatanmu.`
-                : `Grafik merangkum ${visibleProgressData.length} catatan ${rangeLabel}. Perubahan harian bisa terjadi; fokus pada kebiasaan yang dapat kamu pertahankan.`}
+                ? `Data contoh ditampilkan karena data progres belum dapat dimuat.`
+                : !hasHistoricalData
+                  ? `Belum ada catatan pada ${formattedDateRange ?? selectedRange}. Catat berat badan, makanan, aktivitas, atau hidrasi untuk mulai melihat analisis.`
+                  : `Grafik merangkum histori ${rangeLabel}. Perubahan harian bisa terjadi; fokus pada kebiasaan yang dapat kamu pertahankan.`}
             </p>
           </div>
 

@@ -1,9 +1,11 @@
 from datetime import date
+from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -12,7 +14,7 @@ from app.models.calorie_target import CalorieTarget
 from app.models.food_log import FoodLog
 from app.routers.menu_recommendations import router as menu_recommendations_router
 from app.services.food_catalog_schema import ensure_food_catalog_schema
-from app.services.menu_recommendations import alokasiKaloriSlot
+from app.services.menu_recommendations import alokasiKaloriSlot, resolve_user_tdee_dinamis
 
 
 @pytest.fixture
@@ -210,6 +212,59 @@ def test_endpoint_resolves_tdee_from_morning_checkin_and_calorie_target(api):
     assert res_mc.json()["data"]["sumber_tdee"] == "morning_checkin"
     assert res_mc.json()["data"]["tdee_dinamis_kkal"] == 2200.0
     assert res_mc.json()["data"]["slot_aktif"]["kuota_kalori_kkal"] == 550.0
+
+
+def test_tdee_resolution_rolls_back_if_optional_morning_checkin_query_fails(api, monkeypatch):
+    today = date(2026, 11, 28)
+    with api.app.state.session_factory() as db:
+        db.add(
+            CalorieTarget(
+                id_user=7,
+                usia=25,
+                jenis_kelamin="perempuan",
+                tinggi_cm=162.0,
+                berat_kg=58.0,
+                tingkat_aktivitas="ringan",
+                faktor_aktivitas=1.375,
+                bmr_kcal_per_hari=1350.0,
+                tdee_kcal_per_hari=1856.0,
+                sasaran_kalori_kcal_per_hari=1600.0,
+                tanggal_dibuat=today,
+            )
+        )
+        db.commit()
+
+        execute = db.execute
+        rollback = db.rollback
+        rollback_calls = []
+
+        def fail_morning_checkin_query(statement, *args, **kwargs):
+            if "morning_checkin" in str(statement):
+                raise OperationalError(
+                    str(statement),
+                    {},
+                    Exception("optional table is unavailable"),
+                )
+            if "calorie_targets" in str(statement):
+                assert statement.compile().params["id_user_1"] == "7"
+            return execute(statement, *args, **kwargs)
+
+        def track_rollback():
+            rollback_calls.append(True)
+            rollback()
+
+        monkeypatch.setattr(
+            "app.services.menu_recommendations.inspect",
+            lambda bind: Mock(has_table=lambda table_name: True),
+        )
+        monkeypatch.setattr(db, "execute", fail_morning_checkin_query)
+        monkeypatch.setattr(db, "rollback", track_rollback)
+
+        tdee, source = resolve_user_tdee_dinamis(db, id_user=7, target_date=today)
+
+    assert rollback_calls == [True]
+    assert tdee == 1600.0
+    assert source == "calorie_target"
 
 
 def test_endpoint_rejects_invalid_slot_and_non_positive_tdee(api):

@@ -22,6 +22,7 @@ import {
   loadCalorieTarget,
   type BackendCalorieTarget,
 } from "../calorieTargets";
+import { getNumericUserId } from "../utils/auth";
 
 export const BodyCheckPagi = (): ReactElement => {
   // Form State
@@ -43,6 +44,7 @@ export const BodyCheckPagi = (): ReactElement => {
   // Ambil data tersimpan jika ada di localStorage
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const savedTarget = getCurrentWaterTarget();
     const savedWeight = getCurrentBodyWeight();
     const savedCheckDate = getCurrentBodyCheckDate();
@@ -60,6 +62,37 @@ export const BodyCheckPagi = (): ReactElement => {
         water_formula: `35 ml × ${wNum} kg`,
       });
       setIsSaved(true);
+
+      void fetch("http://localhost:8000/api/body-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          id_user: getNumericUserId(),
+          tanggal: savedCheckDate,
+          weight: savedWeight,
+        }),
+      })
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`Backend mengembalikan ${response.status}`);
+          }
+          return response.json();
+        })
+        .then((result) => {
+          if (!result?.success) {
+            throw new Error("Backend tidak mengonfirmasi penyimpanan berat.");
+          }
+        })
+        .catch((error: unknown) => {
+          if (active && !controller.signal.aborted) {
+            setToastMessage(
+              error instanceof Error
+                ? `Berat Body Check belum tersinkron: ${error.message}`
+                : "Berat Body Check belum tersinkron ke backend.",
+            );
+          }
+        });
     }
 
     loadCalorieTarget()
@@ -93,6 +126,7 @@ export const BodyCheckPagi = (): ReactElement => {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 
@@ -104,12 +138,17 @@ export const BodyCheckPagi = (): ReactElement => {
     }
     setCurrentBodyWeight(parsedWeight);
     const parsedSleep = parseFloat(sleepDuration.replace(",", ".")) || 7.5;
+    const now = new Date();
+    const timeFormatted = `${String(now.getHours()).padStart(2, "0")}.${String(now.getMinutes()).padStart(2, "0")}`;
+    const dateFormatted = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
     try {
       const response = await fetch("http://localhost:8000/api/body-check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          id_user: getNumericUserId(),
+          tanggal: dateFormatted,
           weight: parsedWeight,
           sleepDuration: parsedSleep,
           sleepQuality: sleepQuality,
@@ -123,9 +162,6 @@ export const BodyCheckPagi = (): ReactElement => {
       }
 
       const resData = await response.json();
-      const now = new Date();
-      const timeFormatted = `${String(now.getHours()).padStart(2, "0")}.${String(now.getMinutes()).padStart(2, "0")}`;
-      const dateFormatted = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
       if (resData.success && resData.overview) {
         setCurrentWaterTarget(resData.overview.water_ml);
@@ -163,10 +199,7 @@ export const BodyCheckPagi = (): ReactElement => {
         );
       }
     } catch (err) {
-      console.warn("Backend offline atau gagal terhubung, menggunakan kalkulasi otomatis:", err);
-      const now = new Date();
-      const timeFormatted = `${String(now.getHours()).padStart(2, "0")}.${String(now.getMinutes()).padStart(2, "0")}`;
-      const dateFormatted = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      console.warn("Body Check tersimpan lokal tetapi belum tersinkron ke backend:", err);
       const calculatedWater = Math.round(35 * parsedWeight);
       const calculatedFormula = `35 ml × ${parsedWeight} kg`;
       setOverview({
@@ -188,7 +221,7 @@ export const BodyCheckPagi = (): ReactElement => {
       setCurrentBodyCheckDate(dateFormatted);
       setIsSaved(true);
       setToastMessage(
-        `Body Check tersimpan! Target cairan dasar: ${calculatedWater.toLocaleString("id-ID")} ml (${calculatedFormula}).`,
+        `Body Check tersimpan di perangkat ini saja. Data belum tersinkron; target cairan dasar ${calculatedWater.toLocaleString("id-ID")} ml (${calculatedFormula}).`,
       );
     }
 

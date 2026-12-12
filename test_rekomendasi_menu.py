@@ -35,13 +35,14 @@ URL_LOGIN = f"{FRONTEND_URL}/login"
 URL_JURNAL = f"{FRONTEND_URL}/jurnal-makanan"
 TIMEOUT = int(os.getenv("FITBITE_WAIT", "15"))
 
-# Sesi pengguna uji untuk melewati ProtectedRoute (4A Security)
+# Sesi pengguna uji untuk melewati ProtectedRoute (4A Security + onboarding guard)
 TEST_USER = {
     "id_user": 1,
     "nama": "Penguji FitBite",
     "email": "penguji@fitbite.com",
     "role": "user",
     "status_akun": "active",
+    "profile_complete": True,
 }
 TEST_TOKEN = "e2e-user-session-token-fit141"
 TEST_AUDIT = {

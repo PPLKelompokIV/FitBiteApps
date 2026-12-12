@@ -1,11 +1,15 @@
+import logging
 from datetime import date
 from typing import Any, Optional
 
-from sqlalchemy import text
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.calorie_target import CalorieTarget
 from app.models.food_log import FoodLog
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_TDEE_DINAMIS = 1958.0
 
@@ -135,28 +139,33 @@ def resolve_user_tdee_dinamis(
 
     # 1. Cek morning_checkin (jika tabel ada di PostgreSQL)
     try:
-        row = db.execute(
-            text(
-                """
-                SELECT tdee_dinamis_kkal
-                FROM morning_checkin
-                WHERE tanggal <= :tanggal AND tdee_dinamis_kkal IS NOT NULL AND tdee_dinamis_kkal > 0
-                ORDER BY tanggal DESC, created_at DESC
-                LIMIT 1
-                """
-            ),
-            {"tanggal": effective_date},
-        ).first()
-        if row and float(row[0]) > 0:
-            return float(row[0]), "morning_checkin"
-    except Exception:
-        pass
+        if inspect(db.get_bind()).has_table("morning_checkin"):
+            row = db.execute(
+                text(
+                    """
+                    SELECT tdee_dinamis_kkal
+                    FROM morning_checkin
+                    WHERE tanggal <= :tanggal AND tdee_dinamis_kkal IS NOT NULL AND tdee_dinamis_kkal > 0
+                    ORDER BY tanggal DESC, created_at DESC
+                    LIMIT 1
+                    """
+                ),
+                {"tanggal": effective_date},
+            ).first()
+            if row and float(row[0]) > 0:
+                return float(row[0]), "morning_checkin"
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning(
+            "Could not read optional morning_checkin data (%s); trying calorie_targets.",
+            type(exc).__name__,
+        )
 
     # 2. Cek CalorieTarget milik id_user
     try:
         record = (
             db.query(CalorieTarget)
-            .filter(CalorieTarget.id_user == id_user)
+            .filter(CalorieTarget.id_user == str(id_user))
             .order_by(CalorieTarget.tanggal_dibuat.desc(), CalorieTarget.id_calorie_target.desc())
             .first()
         )
@@ -164,8 +173,12 @@ def resolve_user_tdee_dinamis(
             val = float(record.sasaran_kalori_kcal_per_hari or record.tdee_kcal_per_hari or 0)
             if val > 0:
                 return val, "calorie_target"
-    except Exception:
-        pass
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning(
+            "Could not read calorie_targets (%s); using the default TDEE.",
+            type(exc).__name__,
+        )
 
     return DEFAULT_TDEE_DINAMIS, "default"
 
@@ -201,8 +214,12 @@ def collect_daily_slot_usage(
             usage[slot_key]["protein_g"] += max(0.0, float(item.protein_g or 0.0))
             usage[slot_key]["karbohidrat_g"] += max(0.0, float(item.karbo_g or 0.0))
             usage[slot_key]["lemak_g"] += max(0.0, float(item.lemak_g or 0.0))
-    except Exception:
-        pass
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning(
+            "Could not read food logs for menu recommendations (%s); using zero daily usage.",
+            type(exc).__name__,
+        )
 
     return usage
 
