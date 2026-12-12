@@ -136,8 +136,18 @@ export const DashboardHariIni = () => {
   const [apiKaloriMasuk, setApiKaloriMasuk] = useState(0);
   const [apiKaloriTerbakar, setApiKaloriTerbakar] = useState(0);
   const [apiDurasiMenit, setApiDurasiMenit] = useState(0);
-  const [apiTargetAir, setApiTargetAir] = useState(null);
-  const [apiBonusAir, setApiBonusAir] = useState(0);
+  const [apiTargetAir, setApiTargetAir] = useState(() => {
+    const cachedTarget = Number(
+      localStorage.getItem("fitbite_dynamic_water_target"),
+    );
+    return Number.isFinite(cachedTarget) && cachedTarget > 0
+      ? cachedTarget
+      : null;
+  });
+  const [apiBonusAir, setApiBonusAir] = useState(() => {
+    const cachedBonus = Number(localStorage.getItem("fitbite_water_bonus"));
+    return Number.isFinite(cachedBonus) && cachedBonus > 0 ? cachedBonus : 0;
+  });
   const [apiNutrients, setApiNutrients] = useState(defaultNutrients);
 
   const [calorieTarget, setCalorieTarget] = useState(null);
@@ -336,9 +346,20 @@ export const DashboardHariIni = () => {
         params.set("target_air_dasar", String(Math.round(resolvedBaseWater)));
       }
 
-      const res = await fetch(
-        `http://localhost:8000/api/dashboard/today?${params.toString()}`,
-      );
+      const [res, waterRes] = await Promise.all([
+        fetch(
+          `http://localhost:8000/api/dashboard/today?${params.toString()}`,
+        ),
+        fetch(
+          `http://localhost:8000/api/water-logs/${numericUserId}?tanggal=${todayIso}`,
+        ).catch(() => null),
+      ]);
+
+      let dynamicWaterJson = null;
+      if (waterRes && waterRes.ok) {
+        dynamicWaterJson = await waterRes.json();
+      }
+
       if (res.ok) {
         const data = await res.json();
         setIsEmptyState(Boolean(data?.empty_state));
@@ -352,19 +373,54 @@ export const DashboardHariIni = () => {
           setApiKaloriTerbakar(Number(data.energi.kalori_terbakar ?? 0));
           setApiDurasiMenit(Number(data.energi.durasi_menit ?? 0));
         }
-        if (data?.hidrasi) {
-          setWater(Number(data.hidrasi.air_masuk_ml ?? 0));
-          setApiBonusAir(Number(data.hidrasi.bonus_olahraga_ml ?? 0));
-          if (
-            resolvedBaseWater === 0 &&
-            data.hidrasi.target_dasar_ml !== undefined
-          ) {
-            setBaseWater(Number(data.hidrasi.target_dasar_ml));
-          }
-          if (data.hidrasi.target_air_ml !== undefined) {
-            setApiTargetAir(Number(data.hidrasi.target_air_ml));
-          }
+
+        const effectiveBaseWater =
+          resolvedBaseWater > 0
+            ? resolvedBaseWater
+            : Number(
+                dynamicWaterJson?.target_dasar_ml ??
+                  data?.hidrasi?.target_dasar_ml ??
+                  0,
+              );
+        if (effectiveBaseWater > 0) {
+          setBaseWater(effectiveBaseWater);
         }
+
+        const nextBonusAir = Number(
+          dynamicWaterJson?.penambahan_cairan_ml ??
+            data?.hidrasi?.bonus_olahraga_ml ??
+            0,
+        );
+        const nextTotalAir = Number(
+          dynamicWaterJson?.total_ml ?? data?.hidrasi?.air_masuk_ml ?? 0,
+        );
+        const nextDynamicTarget =
+          effectiveBaseWater > 0
+            ? effectiveBaseWater + nextBonusAir
+            : Number(
+                dynamicWaterJson?.target_dinamis ??
+                  data?.hidrasi?.target_air_ml ??
+                  0,
+              );
+
+        setWater(nextTotalAir);
+        setApiBonusAir(nextBonusAir);
+        if (nextDynamicTarget > 0) {
+          setApiTargetAir(nextDynamicTarget);
+        }
+
+        try {
+          localStorage.setItem("fitbite_water_bonus", String(nextBonusAir));
+          if (nextDynamicTarget > 0) {
+            localStorage.setItem(
+              "fitbite_dynamic_water_target",
+              String(nextDynamicTarget),
+            );
+          }
+        } catch {
+          // ignore
+        }
+
         if (Array.isArray(data?.makronutrien)) {
           setApiNutrients(data.makronutrien);
         } else if (
@@ -427,7 +483,15 @@ export const DashboardHariIni = () => {
         }
       }
     } catch {
-      // Backend offline atau belum ada data: pertahankan state bernilai 0 / lokal
+      // Backend offline: sinkronkan dengan nilai target dinamis terakhir di localStorage
+      const cachedBonus = Number(localStorage.getItem("fitbite_water_bonus"));
+      const cachedDynamic = Number(
+        localStorage.getItem("fitbite_dynamic_water_target"),
+      );
+      if (Number.isFinite(cachedBonus)) setApiBonusAir(cachedBonus);
+      if (Number.isFinite(cachedDynamic) && cachedDynamic > 0) {
+        setApiTargetAir(cachedDynamic);
+      }
     } finally {
       setIsLoadingDashboard(false);
     }
@@ -440,6 +504,7 @@ export const DashboardHariIni = () => {
       if (document.visibilityState === "visible") loadDashboardData();
     };
     window.addEventListener("fitbite-dashboard-refresh", handleDashboardRefresh);
+    window.addEventListener("storage", handleDashboardRefresh);
     window.addEventListener("focus", handleDashboardRefresh);
     document.addEventListener("visibilitychange", handleVisibilityRefresh);
     return () => {
@@ -447,12 +512,13 @@ export const DashboardHariIni = () => {
         "fitbite-dashboard-refresh",
         handleDashboardRefresh,
       );
+      window.removeEventListener("storage", handleDashboardRefresh);
       window.removeEventListener("focus", handleDashboardRefresh);
       document.removeEventListener("visibilitychange", handleVisibilityRefresh);
     };
   }, [loadDashboardData]);
 
-  const waterTarget = apiTargetAir ?? baseWater;
+  const waterTarget = apiTargetAir ?? baseWater + apiBonusAir;
   const waterPercent = Math.min(100, hitungPersen(water, waterTarget));
   const remainingWater = hitungSisaAir(waterTarget, water);
 
@@ -951,7 +1017,7 @@ export const DashboardHariIni = () => {
                   </span>
                 </div>
               </div>
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1.5">
                 <p className="text-[11px] leading-[17px] text-[#728078]">
                   Dasar {baseWater.toLocaleString("id-ID")} ml (35 ml ×{" "}
                   {userWeight || 0} kg)
@@ -959,9 +1025,19 @@ export const DashboardHariIni = () => {
                     ? ` + bonus ${apiBonusAir.toLocaleString("id-ID")} ml`
                     : ""}
                 </p>
-                <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#edf7f0] px-2 py-0.5 text-[10px] font-medium text-[#167653]">
-                  <Sparkles size={11} /> Target otomatis
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex w-fit items-center gap-1 rounded-full bg-[#edf7f0] px-2 py-0.5 text-[10px] font-medium text-[#167653]">
+                    <Sparkles size={11} /> Target otomatis
+                  </span>
+                  {apiBonusAir > 0 && (
+                    <span
+                      data-testid="dashboard-hydration-bonus-badge"
+                      className="inline-flex w-fit items-center gap-1 rounded-full bg-[#ecf5f7] px-2.5 py-0.5 text-[10px] font-semibold text-[#4b8dab]"
+                    >
+                      +{apiBonusAir.toLocaleString("id-ID")} ml (Bonus Olahraga)
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
