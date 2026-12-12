@@ -16,10 +16,12 @@ import requests
 from sqlalchemy.orm import Session
 
 from app.database import Base, engine, get_db
+from app.models import journal
 from app.routers import (
     activity_logs,
     admin_foods,
     admin_users,
+    analytics,
     auth,
     body_check,
     calorie_targets,
@@ -29,6 +31,7 @@ from app.routers import (
     food_logs,
     foods,
     health_profiles,
+    journal as journal_router,
     menu_recommendations,
     notifications,
     push,
@@ -101,6 +104,7 @@ for router_module in (
     activity_logs,
     admin_foods,
     admin_users,
+    analytics,
     auth,
     body_check,
     calorie_targets,
@@ -110,6 +114,7 @@ for router_module in (
     food_logs,
     foods,
     health_profiles,
+    journal_router,
     menu_recommendations,
     notifications,
     push,
