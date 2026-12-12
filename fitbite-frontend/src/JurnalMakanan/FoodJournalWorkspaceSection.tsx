@@ -3,10 +3,11 @@ import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import {
   getAuthUser,
-  getAuthUserInitials,
   getNumericUserId,
 } from "../utils/auth";
+import type { SyncStatus } from "../utils/syncStatus";
 import { BarcodeScannerPanel } from "./BarcodeScannerPanel";
+import { MemberHeaderActions } from "../components/MemberHeaderActions";
 import { QuickAddFoodForm } from "./QuickAddFoodForm";
 import { resolveMenuImage } from "./menuImages";
 import fotoHidangan from "../assets/foto-hidangan.png";
@@ -15,7 +16,6 @@ import fotoHidangan3 from "../assets/foto-hidangan-3.png";
 import {
   ChevronRight,
   ChevronDown,
-  Bell,
   Calendar,
   Pencil,
   Search,
@@ -2040,10 +2040,17 @@ function AddFoodPanel({
 export const FoodJournalWorkspaceSection = (): ReactElement => {
   const authUser = getAuthUser();
   const numericUserId = getNumericUserId(authUser);
-  const userInitials = getAuthUserInitials(authUser);
   const [recommendationMeal, setRecommendationMeal] = useState("Makan siang");
   const [savingLoading, setSavingLoading] = useState(false);
   const [isDateMenuOpen, setIsDateMenuOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("Memuat data");
+  const markSynced = (): void => {
+    setSyncStatus((current) =>
+      current === "Gagal sinkron" || current === "Data tersimpan"
+        ? current
+        : "Data tersinkron",
+    );
+  };
 
   const [toast, setToast] = useState<{
     show: boolean;
@@ -2226,7 +2233,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       )
       .then((res) => {
         const data = res.data?.data;
-        if (!data) return;
+        if (!data) throw new Error("Respons rekomendasi tidak valid.");
         const tdeeVal = Number(data.tdee_dinamis_kkal);
         if (Number.isFinite(tdeeVal) && tdeeVal > 0) {
           setApiTdeeDinamis(tdeeVal);
@@ -2269,13 +2276,15 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           );
           setApiMenusBySlot(mapped);
         }
+        markSynced();
       })
       .catch(() => {
-        // Fallback aman ke data lokal bila server tidak aktif
+        setSyncStatus("Gagal sinkron");
       });
   }, [numericUserId, selectedDate, mealsList]);
 
   useEffect(() => {
+    setSyncStatus("Memuat data");
     localStorage.setItem("fitbite_journal_active_date", selectedDate);
     const initialForDate = loadMealsForDate(selectedDate);
     setMealsList(initialForDate);
@@ -2319,9 +2328,13 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
 
           setMealsList(syncedMeals);
           updateSummaryFromMeals(syncedMeals);
+          markSynced();
+        } else {
+          throw new Error("Respons jurnal makanan tidak valid.");
         }
       })
       .catch(() => {
+        setSyncStatus("Gagal sinkron");
         showToast(
           "Gagal Memuat Jurnal",
           "Catatan makanan gagal dimuat dari server. Periksa koneksi lalu muat ulang halaman.",
@@ -2344,9 +2357,13 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     axios
       .delete(`http://127.0.0.1:8000/api/food-logs/${id_food_log}`)
       .then(() => {
+        setSyncStatus("Data tersimpan");
         window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
       })
-      .catch((err) => console.warn("Gagal hapus log dari DB:", err));
+      .catch((err) => {
+        setSyncStatus("Gagal sinkron");
+        console.warn("Gagal hapus log dari DB:", err);
+      });
   };
 
   const handleSubmitFoodLog = async (payload: {
@@ -2419,6 +2436,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
               lemak_per_100g: payload.fatPer100g,
             };
       const response = await axios.post(endpoint, requestBody);
+      setSyncStatus("Data tersimpan");
 
       const savedRow = response.data?.data;
       const newMealItem: MealItem = {
@@ -2474,6 +2492,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       );
       return true;
     } catch (error: any) {
+      setSyncStatus("Gagal sinkron");
       console.error("Error POST /api/food-logs:", error);
       const errMsg =
         error?.response?.data?.detail?.[0]?.msg ||
@@ -2511,6 +2530,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           tdee_dinamis: apiTdeeDinamis,
         }
       );
+      setSyncStatus("Data tersimpan");
 
       const savedRow = response.data?.data;
       const newMealItem: MealItem = {
@@ -2551,6 +2571,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       );
       return true;
     } catch (error: any) {
+      setSyncStatus("Gagal sinkron");
       console.error("Error POST /api/menu-recommendations/log:", error);
       const errMsg =
         error?.response?.data?.detail?.[0]?.msg ||
@@ -2635,23 +2656,9 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           <span
             className={`rounded-full bg-[#f0f3ec] px-2.5 py-1 text-[11px] text-[#728078] ${semiboldClass}`}
           >
-            Data contoh
+            {syncStatus}
           </span>
-          <button
-            type="button"
-            aria-label="Notifikasi"
-            className="relative p-1 text-[#728078] hover:text-[#203d32] transition-colors"
-          >
-            <Bell className="h-[19px] w-[19px]" />
-            <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#167653] ring-2 ring-white" />
-          </button>
-          <div className="flex h-[33px] w-[33px] items-center justify-center rounded-[20px] bg-[#dcebb2]">
-            <span
-              className={`text-[11px] leading-[16.5px] text-[#203d32] ${boldClass}`}
-            >
-              {userInitials}
-            </span>
-          </div>
+          <MemberHeaderActions />
         </div>
       </header>
 

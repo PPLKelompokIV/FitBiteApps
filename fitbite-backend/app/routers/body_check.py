@@ -1,11 +1,11 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.body_weight_log import BodyWeightLog
+from app.schemas.body_check import BodyCheckCreateRequest
+from app.services.body_check import get_body_check, save_body_check
 
 router = APIRouter(tags=["Body Check & Target Cairan (FIT-47)"])
 
@@ -18,37 +18,22 @@ def hitung_target_cairan_dasar(berat_badan_kg: float) -> int:
         raise ValueError("Berat badan harus lebih besar dari 0 kg.")
     return round(35 * berat_badan_kg)
 
-class BodyCheckData(BaseModel):
-    id_user: int = Field(..., ge=1)
-    tanggal: date
-    weight: float = Field(..., gt=0, allow_inf_nan=False, description="Berat badan dalam kg (harus > 0)")
-    sleepDuration: float = 0.0
-    sleepQuality: str = ""
-    energyLevel: int = 0
-    plannedIntensity: str = ""
+@router.get("/api/body-check/{id_user}")
+def read_body_check(
+    id_user: int,
+    tanggal: date = Query(..., description="Tanggal catatan (YYYY-MM-DD)"),
+    db: Session = Depends(get_db),
+):
+    if id_user < 1:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="id_user harus lebih besar dari 0.")
+    data = get_body_check(db, id_user=id_user, tanggal=tanggal)
+    return {"success": True, "data": data}
+
 
 @router.post("/api/body-check")
-async def create_body_check(data: BodyCheckData, db: Session = Depends(get_db)):
+async def create_body_check(data: BodyCheckCreateRequest, db: Session = Depends(get_db)):
     try:
-        weight_log = (
-            db.query(BodyWeightLog)
-            .filter(
-                BodyWeightLog.id_user == data.id_user,
-                BodyWeightLog.tanggal == data.tanggal,
-            )
-            .first()
-        )
-        if weight_log is None:
-            weight_log = BodyWeightLog(
-                id_user=data.id_user,
-                tanggal=data.tanggal,
-                berat_kg=data.weight,
-            )
-            db.add(weight_log)
-        else:
-            weight_log.berat_kg = data.weight
-        db.commit()
-        db.refresh(weight_log)
+        weight_log = save_body_check(db, data)
 
         # Hitung target cairan dasar otomatis berdasarkan berat badan: 35 ml x berat badan (kg)
         water_ml = hitung_target_cairan_dasar(data.weight)
@@ -75,8 +60,10 @@ async def create_body_check(data: BodyCheckData, db: Session = Depends(get_db)):
         }
         
     except ValueError as val_err:
+        db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(val_err))
     except Exception as e:
+        db.rollback()
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 @router.get("/api/body-check/target-cairan/{weight}")

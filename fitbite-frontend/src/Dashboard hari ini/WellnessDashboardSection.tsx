@@ -6,9 +6,9 @@ import { MealLogModal } from "./MealLogModal";
 import {
   getAuthUser,
   getAuthUserFirstName,
-  getAuthUserInitials,
-  getAuthUserName,
 } from "../utils/auth";
+import type { SyncStatus } from "../utils/syncStatus";
+import { MemberHeaderActions } from "../components/MemberHeaderActions";
 
 type Meal = {
   name: string;
@@ -154,10 +154,12 @@ export const WellnessDashboardSection = (): ReactElement => {
   const totalWaterTarget = baseWater + 400;
   const [isMealModalOpen, setIsMealModalOpen] = useState(false);
   const [mealList, setMealList] = useState<Array<{ name: string; calories: number; time: string }>>([]);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("Belum disinkronkan");
   const navigate = useNavigate();
   const _remaining = Math.max(0, 2640 - water);
   const handleSaveMeal = (newMeal: { name: string; calories: number; time: string }) => {
     setMealList((prev) => [...prev, newMeal]);
+    setSyncStatus("Data tersimpan");
   };
   const displayedMeals = [
     ...meals,
@@ -189,30 +191,9 @@ export const WellnessDashboardSection = (): ReactElement => {
         </nav>
         <div className="inline-flex items-center gap-[18px]">
           <span className="rounded-[100px] bg-[#f0f3ec] px-2.5 py-1 [font-family:'Inter-SemiBold',Helvetica] text-[11px] font-semibold leading-[16.5px] text-[#728078]">
-            Data contoh
+            {syncStatus}
           </span>
-          <button
-            type="button"
-            aria-label="Notifikasi"
-            className="relative inline-flex items-start gap-[5px]"
-          >
-            <span className="relative h-[19px] w-[19px]">
-              <img
-                className="absolute left-[8.03%] top-[3.86%] h-[96.14%] w-[91.97%]"
-                alt=""
-                src={""}
-              />
-            </span>
-            <span className="h-1.5 w-1.5 rounded-[3px] bg-[#167653]" />
-          </button>
-          <div
-            aria-label={`Profil ${getAuthUserName(authUser)}`}
-            className="flex h-[33px] w-[33px] items-center justify-center rounded-[20px] bg-[#dcebb2]"
-          >
-            <span className="[font-family:'Inter-Bold',Helvetica] text-[11px] font-bold leading-[16.5px] text-[#203d32]">
-              {getAuthUserInitials(authUser)}
-            </span>
-          </div>
+          <MemberHeaderActions />
         </div>
       </header>
       <div className="flex w-full flex-col items-start gap-6 px-9 pb-7 pt-[30px]">

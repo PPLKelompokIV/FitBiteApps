@@ -12,9 +12,6 @@ import {
 } from "./bodycheckmainnavigation";
 import {
   getCurrentBodyWeight,
-  getCurrentBodyCheckDate,
-  getCurrentWaterTarget,
-  setCurrentBodyCheckDate,
   setCurrentBodyWeight,
   setCurrentWaterTarget,
 } from "../utils/healthProfile";
@@ -23,8 +20,11 @@ import {
   type BackendCalorieTarget,
 } from "../calorieTargets";
 import { getNumericUserId } from "../utils/auth";
+import { getWibTodayKey } from "../utils/date";
 
 export const BodyCheckPagi = (): ReactElement => {
+  const today = getWibTodayKey();
+  const [selectedDate, setSelectedDate] = useState(today);
   // Form State
   const [weight, setWeight] = useState(
     () => getCurrentBodyWeight()?.toString().replace(".", ",") || "",
@@ -41,60 +41,61 @@ export const BodyCheckPagi = (): ReactElement => {
   const [isSaved, setIsSaved] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Ambil data tersimpan jika ada di localStorage
+  // Load the selected day's Body Check directly from the backend.
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    const savedTarget = getCurrentWaterTarget();
-    const savedWeight = getCurrentBodyWeight();
-    const savedCheckDate = getCurrentBodyCheckDate();
-    if (savedTarget && savedWeight && savedCheckDate) {
-      const wNum = savedWeight;
-      const targetNum = savedTarget;
-      setOverview({
-        calories: 1700,
-        protein: 100,
-        carbs: 190,
-        fat: 60,
-        bmr: 1319,
-        tdee: 2000,
-        water_ml: targetNum,
-        water_formula: `35 ml × ${wNum} kg`,
-      });
-      setIsSaved(true);
-
-      void fetch("http://localhost:8000/api/body-check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          id_user: getNumericUserId(),
-          tanggal: savedCheckDate,
-          weight: savedWeight,
-        }),
+    void fetch(
+      `http://localhost:8000/api/body-check/${getNumericUserId()}?tanggal=${selectedDate}`,
+      { signal: controller.signal },
+    )
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) {
+          throw new Error(body?.detail || `Backend mengembalikan ${response.status}`);
+        }
+        return body;
       })
-        .then((response) => {
-          if (!response.ok) {
-            throw new Error(`Backend mengembalikan ${response.status}`);
-          }
-          return response.json();
-        })
-        .then((result) => {
-          if (!result?.success) {
-            throw new Error("Backend tidak mengonfirmasi penyimpanan berat.");
-          }
-        })
-        .catch((error: unknown) => {
-          if (active && !controller.signal.aborted) {
-            setToastMessage(
-              error instanceof Error
-                ? `Berat Body Check belum tersinkron: ${error.message}`
-                : "Berat Body Check belum tersinkron ke backend.",
-            );
-          }
-        });
-    }
+      .then((body) => {
+        if (!active) return;
+        const record = body?.data;
+        if (!record) return;
+        setWeight(String(record.weight).replace(".", ","));
+        setSleepDuration(String(record.sleepDuration).replace(".", ","));
+        setSleepQuality(record.sleepQuality || "Cukup");
+        setEnergyLevel(record.energyLevel || 3);
+        setPlannedIntensity(record.plannedIntensity || "Sedang");
+        const waterMl = Math.round(35 * Number(record.weight));
+        setOverview((current) => ({
+          calories: current?.calories ?? 1700,
+          protein: current?.protein ?? 100,
+          carbs: current?.carbs ?? 190,
+          fat: current?.fat ?? 60,
+          bmr: current?.bmr ?? 1319,
+          tdee: current?.tdee ?? 2000,
+          water_ml: waterMl,
+          water_formula: `35 ml × ${record.weight} kg`,
+        }));
+        setIsSaved(true);
+      })
+      .catch((error: unknown) => {
+        if (active && !controller.signal.aborted) {
+          setToastMessage(
+            error instanceof Error
+              ? `Body Check belum dapat dimuat: ${error.message}`
+              : "Body Check belum dapat dimuat.",
+          );
+        }
+      });
 
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [selectedDate]);
+
+  useEffect(() => {
+    let active = true;
     loadCalorieTarget()
       .then((target) => {
         if (!active) return;
@@ -106,12 +107,8 @@ export const BodyCheckPagi = (): ReactElement => {
           fat: current?.fat ?? 60,
           bmr: target.bmr_kcal_per_hari,
           tdee: target.tdee_kcal_per_hari,
-          water_ml:
-            current?.water_ml ??
-            Math.round(35 * (getCurrentBodyWeight() ?? target.berat_kg)),
-          water_formula:
-            current?.water_formula ??
-            `35 ml × ${getCurrentBodyWeight() ?? target.berat_kg} kg`,
+          water_ml: current?.water_ml ?? Math.round(35 * target.berat_kg),
+          water_formula: current?.water_formula ?? `35 ml × ${target.berat_kg} kg`,
         }));
       })
       .catch((error: unknown) => {
@@ -123,10 +120,8 @@ export const BodyCheckPagi = (): ReactElement => {
           );
         }
       });
-
     return () => {
       active = false;
-      controller.abort();
     };
   }, []);
 
@@ -136,19 +131,18 @@ export const BodyCheckPagi = (): ReactElement => {
       setToastMessage("Masukkan berat badan yang valid sebelum menyimpan.");
       return;
     }
-    setCurrentBodyWeight(parsedWeight);
     const parsedSleep = parseFloat(sleepDuration.replace(",", ".")) || 7.5;
-    const now = new Date();
-    const timeFormatted = `${String(now.getHours()).padStart(2, "0")}.${String(now.getMinutes()).padStart(2, "0")}`;
-    const dateFormatted = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-
+    if (!Number.isFinite(parsedSleep) || parsedSleep > 24) {
+      setToastMessage("Durasi tidur harus antara 0 dan 24 jam.");
+      return;
+    }
     try {
       const response = await fetch("http://localhost:8000/api/body-check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id_user: getNumericUserId(),
-          tanggal: dateFormatted,
+          tanggal: selectedDate,
           weight: parsedWeight,
           sleepDuration: parsedSleep,
           sleepQuality: sleepQuality,
@@ -163,65 +157,46 @@ export const BodyCheckPagi = (): ReactElement => {
 
       const resData = await response.json();
 
-      if (resData.success && resData.overview) {
-        setCurrentWaterTarget(resData.overview.water_ml);
-        let updatedCalorieTarget = calorieTarget;
-        try {
-          updatedCalorieTarget = await loadCalorieTarget();
-          if (updatedCalorieTarget.berat_kg !== parsedWeight) {
-            updatedCalorieTarget = await loadCalorieTarget();
-          }
-          setCalorieTarget(updatedCalorieTarget);
-        } catch (error) {
-          console.error("Sasaran kalori belum dapat diperbarui:", error);
-        }
-        const updatedOverview = {
-          ...resData.overview,
-          calories:
-            updatedCalorieTarget?.sasaran_kalori_kcal_per_hari ??
-            resData.overview.calories,
-          bmr:
-            updatedCalorieTarget?.bmr_kcal_per_hari ?? resData.overview.bmr,
-          tdee:
-            updatedCalorieTarget?.tdee_kcal_per_hari ?? resData.overview.tdee,
-        };
-        setOverview(updatedOverview);
-        localStorage.setItem("fitbite_sleep_duration", sleepDuration);
-        localStorage.setItem("fitbite_sleep_quality", sleepQuality);
-        localStorage.setItem("fitbite_energy_level", energyLevel.toString());
-        localStorage.setItem("fitbite_bodycheck_time", timeFormatted);
-        setCurrentBodyCheckDate(dateFormatted);
-        setIsSaved(true);
-        setToastMessage(
-          updatedCalorieTarget
-            ? `Body Check tersimpan! Target kalori ${updatedCalorieTarget.sasaran_kalori_kcal_per_hari.toLocaleString("id-ID")} kkal dan cairan dasar ${updatedOverview.water_ml.toLocaleString("id-ID")} ml.`
-            : `Body Check tersimpan! Target cairan dasar ${updatedOverview.water_ml.toLocaleString("id-ID")} ml. Target kalori belum dapat diperbarui.`,
-        );
+      if (!resData?.success || !resData?.overview) {
+        throw new Error("Backend tidak mengonfirmasi penyimpanan Body Check.");
       }
-    } catch (err) {
-      console.warn("Body Check tersimpan lokal tetapi belum tersinkron ke backend:", err);
-      const calculatedWater = Math.round(35 * parsedWeight);
-      const calculatedFormula = `35 ml × ${parsedWeight} kg`;
-      setOverview({
-        calories: calorieTarget?.sasaran_kalori_kcal_per_hari ?? 0,
-        protein: 100,
-        carbs: 190,
-        fat: 60,
-        bmr: calorieTarget?.bmr_kcal_per_hari ?? 0,
-        tdee: calorieTarget?.tdee_kcal_per_hari ?? 0,
-        water_ml: calculatedWater,
-        water_formula: calculatedFormula,
-      });
-      setCurrentWaterTarget(calculatedWater);
-      setCurrentBodyWeight(parsedWeight);
-      localStorage.setItem("fitbite_sleep_duration", sleepDuration);
-      localStorage.setItem("fitbite_sleep_quality", sleepQuality);
-      localStorage.setItem("fitbite_energy_level", energyLevel.toString());
-      localStorage.setItem("fitbite_bodycheck_time", timeFormatted);
-      setCurrentBodyCheckDate(dateFormatted);
+
+      if (selectedDate === today) {
+        setCurrentBodyWeight(parsedWeight);
+        setCurrentWaterTarget(resData.overview.water_ml);
+      }
+      let updatedCalorieTarget = calorieTarget;
+      try {
+        updatedCalorieTarget = await loadCalorieTarget();
+        if (updatedCalorieTarget.berat_kg !== parsedWeight) {
+          updatedCalorieTarget = await loadCalorieTarget();
+        }
+        setCalorieTarget(updatedCalorieTarget);
+      } catch (error) {
+        console.error("Sasaran kalori belum dapat diperbarui:", error);
+      }
+      const updatedOverview = {
+        ...resData.overview,
+        calories:
+          updatedCalorieTarget?.sasaran_kalori_kcal_per_hari ??
+          resData.overview.calories,
+        bmr:
+          updatedCalorieTarget?.bmr_kcal_per_hari ?? resData.overview.bmr,
+        tdee:
+          updatedCalorieTarget?.tdee_kcal_per_hari ?? resData.overview.tdee,
+      };
+      setOverview(updatedOverview);
       setIsSaved(true);
       setToastMessage(
-        `Body Check tersimpan di perangkat ini saja. Data belum tersinkron; target cairan dasar ${calculatedWater.toLocaleString("id-ID")} ml (${calculatedFormula}).`,
+        updatedCalorieTarget
+          ? `Body Check tersimpan! Target kalori ${updatedCalorieTarget.sasaran_kalori_kcal_per_hari.toLocaleString("id-ID")} kkal dan cairan dasar ${updatedOverview.water_ml.toLocaleString("id-ID")} ml.`
+          : `Body Check tersimpan! Target cairan dasar ${updatedOverview.water_ml.toLocaleString("id-ID")} ml. Target kalori belum dapat diperbarui.`,
+      );
+    } catch (err) {
+      setToastMessage(
+        err instanceof Error
+          ? `Body Check gagal disimpan: ${err.message}`
+          : "Body Check gagal disimpan ke backend.",
       );
     }
 
@@ -236,11 +211,36 @@ export const BodyCheckPagi = (): ReactElement => {
 
       <div className="relative flex h-screen min-h-0 flex-1 flex-col justify-between overflow-y-auto bg-[#f6f7f2]">
         <div className="w-full">
-          <BodyCheckHeader />
+          <BodyCheckHeader isSaved={isSaved} />
 
           <main className="flex w-full flex-col items-start gap-6 px-9 pb-7 pt-[28px]">
             <div className="w-full">
-              <BodyCheckBanner isSaved={isSaved} />
+              <BodyCheckBanner
+                isSaved={isSaved}
+                selectedDate={selectedDate}
+                today={today}
+                onDateChange={(date) => {
+                  setSelectedDate(date);
+                  setIsSaved(false);
+                  setWeight("");
+                  setOverview((current) => {
+                    const fallbackWeight =
+                      getCurrentBodyWeight() ?? calorieTarget?.berat_kg ?? null;
+                    if (!current || fallbackWeight === null) return current;
+                    const waterMl = Math.round(35 * fallbackWeight);
+                    return {
+                      ...current,
+                      water_ml: waterMl,
+                      water_formula: `35 ml × ${fallbackWeight} kg`,
+                    };
+                  });
+                  setSleepDuration("");
+                  setSleepQuality("Cukup");
+                  setEnergyLevel(3);
+                  setPlannedIntensity("Sedang");
+                  setToastMessage(null);
+                }}
+              />
 
               <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
                 <BodyCheckFormSection
