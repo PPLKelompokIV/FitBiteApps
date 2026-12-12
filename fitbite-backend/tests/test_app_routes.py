@@ -11,6 +11,7 @@ def test_feature_routes_and_swagger_tags_are_registered():
     paths = schema["paths"]
 
     assert "/api/food-logs" in paths
+    assert "/api/food-logs/quick-add" in paths
     assert "/api/foods/search" in paths
     assert "/api/water-logs" in paths
     assert "/api/activities/log" in paths
