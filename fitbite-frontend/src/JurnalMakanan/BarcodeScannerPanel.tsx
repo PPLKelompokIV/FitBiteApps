@@ -78,7 +78,7 @@ export function BarcodeScannerPanel({
   onSubmitBarcodeLog,
   onSwitchToQuickAdd,
 }: BarcodeScannerPanelProps) {
-  const [barcode, setBarcode] = useState("8992753211012");
+  const [barcode, setBarcode] = useState("8992696404441");
   const [barcodeStatus, setBarcodeStatus] = useState<
     "idle" | "loading" | "found" | "not_found" | "error"
   >("idle");
@@ -384,7 +384,7 @@ export function BarcodeScannerPanel({
               type="text"
               inputMode="numeric"
               value={barcode}
-              placeholder="Contoh: 8992753211012"
+              placeholder="Contoh: 8992696404441"
               onChange={(event) => setBarcode(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
