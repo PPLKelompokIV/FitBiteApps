@@ -52,6 +52,7 @@ from app.services.calorie_calculator import (
 from app.services.calorie_target_schema import ensure_calorie_target_schema
 from app.services.food_catalog_schema import ensure_food_catalog_schema
 from app.services.health_profile_schema import ensure_health_profile_schema
+from app.services.hydration_target import ensure_water_log_schema
 from app.services.web_push import (
     ensure_push_subscription_column,
     start_push_scheduler,
@@ -75,6 +76,7 @@ async def lifespan(app: FastAPI):
     ensure_activity_catalog_schema(engine)
     ensure_food_catalog_schema(engine)
     ensure_health_profile_schema(engine)
+    ensure_water_log_schema(engine)
     ensure_push_subscription_column()
     start_push_scheduler()
     scheduler_task = asyncio.create_task(evening_evaluation_scheduler_loop())

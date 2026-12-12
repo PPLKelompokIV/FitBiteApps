@@ -12,6 +12,10 @@ from app.models.daily_evaluation import DailyEvaluation
 from app.models.food_log import FoodLog
 from app.models.notification import Notification
 from app.models.water_log import WaterLog
+from app.services.hydration_target import (
+    hitung_penambahan_cairan,
+    tambahTargetAktif,
+)
 
 router = APIRouter(prefix="/api/evaluations", tags=["Daily Evaluation (FIT-59/FIT-60)"])
 
@@ -73,11 +77,7 @@ def _ambil_agregasi_log_harian(db: Session, id_user: int, target_date: date) -> 
         ),
         "durasi_olahraga": sum(log.durasi_menit for log in activity_logs),
         "jumlah_log_aktivitas": len(activity_logs),
-        "bonus_air_olahraga": (
-            400.0
-            if any(log.met >= 6 and log.durasi_menit >= 30 for log in activity_logs)
-            else 0.0
-        ),
+        "bonus_air_olahraga": float(hitung_penambahan_cairan(activity_logs)),
         "aktual_air": sum(log.jumlah_ml for log in water_logs),
         "jumlah_log_air": len(water_logs),
     }
@@ -357,6 +357,7 @@ def evaluasiMalam(
     overrides = overrides or {}
 
     agregasi = _ambil_agregasi_log_harian(db, id_user, eval_date)
+    hidrasi_dinamis = tambahTargetAktif(db, id_user=id_user, tanggal=eval_date)
 
     # Target dasar harian (mendukung override target_energi misal 2000 kkal untuk TC-PBI13-002/003/004)
     target_energi_dasar = (
@@ -367,21 +368,21 @@ def evaluasiMalam(
     target_protein = 100.0
     target_karbo = 190.0
     target_lemak = 60.0
-    target_air_dasar = 2240.0
+    target_air_dasar = float(hidrasi_dinamis["target_dasar_ml"])
 
     kalori_olahraga = (
         float(overrides["kalori_olahraga"])
         if overrides.get("kalori_olahraga") is not None
         else agregasi["kalori_olahraga"]
     )
-    bonus_air_olahraga = agregasi["bonus_air_olahraga"]
+    bonus_air_olahraga = float(hidrasi_dinamis["penambahan_cairan_ml"])
 
     target_energi = (
         float(overrides["target_energi"])
         if overrides.get("target_energi") is not None
         else (target_energi_dasar + kalori_olahraga)
     )
-    target_air = target_air_dasar + bonus_air_olahraga
+    target_air = float(hidrasi_dinamis["target_dinamis"])
 
     aktual_energi = (
         float(overrides["aktual_energi"])

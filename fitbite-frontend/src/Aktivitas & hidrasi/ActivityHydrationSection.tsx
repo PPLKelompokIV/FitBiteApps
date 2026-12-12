@@ -46,6 +46,26 @@ type SavedActivity = {
   kalori_terbakar: number;
 };
 
+const BONUS_AIR_PER_30_MENIT_ML = 400;
+const MET_INTENS_MINIMAL = 6;
+const DURASI_INTENS_MINIMAL_MENIT = 30;
+
+const hitungBonusAirAktivitas = (met: number, durasiMenit: number): number => {
+  if (
+    !Number.isFinite(met) ||
+    met < MET_INTENS_MINIMAL ||
+    !Number.isFinite(durasiMenit) ||
+    durasiMenit < DURASI_INTENS_MINIMAL_MENIT
+  ) {
+    return 0;
+  }
+
+  return (
+    Math.floor(durasiMenit / DURASI_INTENS_MINIMAL_MENIT) *
+    BONUS_AIR_PER_30_MENIT_ML
+  );
+};
+
 const sortActivityHistory = (activities: SavedActivity[]) =>
   [...activities].sort(
     (first, second) =>
@@ -72,6 +92,42 @@ const isSavedActivity = (value: unknown): value is SavedActivity => {
     "kalori_terbakar" in value &&
     typeof value.kalori_terbakar === "number"
   );
+};
+
+const syncHydrationTargetStorage = (
+  targetHidrasi: unknown,
+  fallbackBonusMl: number,
+  fallbackTargetDinamis: number
+) => {
+  try {
+    let bonusMl = fallbackBonusMl;
+    let targetDinamis = fallbackTargetDinamis;
+
+    if (typeof targetHidrasi === "object" && targetHidrasi !== null) {
+      if (
+        "penambahan_cairan_ml" in targetHidrasi &&
+        typeof targetHidrasi.penambahan_cairan_ml === "number"
+      ) {
+        bonusMl = targetHidrasi.penambahan_cairan_ml;
+      }
+      if (
+        "target_dinamis" in targetHidrasi &&
+        typeof targetHidrasi.target_dinamis === "number"
+      ) {
+        targetDinamis = targetHidrasi.target_dinamis;
+      }
+    }
+
+    localStorage.setItem("fitbite_water_bonus", String(bonusMl));
+    if (targetDinamis > 0) {
+      localStorage.setItem(
+        "fitbite_dynamic_water_target",
+        String(targetDinamis)
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
 };
 
 const getApiErrorMessage = (body: unknown, fallback: string) => {
@@ -110,7 +166,7 @@ const getApiErrorMessage = (body: unknown, fallback: string) => {
 
 const activityOptions: Activity[] = [
   { name: "Jalan kaki", met: "3,5 MET", icon: Footprints },
-  { name: "Lari", met: "7,0 MOV", icon: Footprints }, // Atau gunakan icon lari jika ada
+  { name: "Lari", met: "7,0 MET", icon: Footprints },
   { name: "Bersepeda", met: "6,0 MET", icon: Bike },
   { name: "Berenang", met: "6,0 MET", icon: Waves },
   { name: "Yoga", met: "2,5 MET", icon: Smile },
@@ -272,6 +328,14 @@ export const ActivityAndHydrationSection = (): ReactElement => {
             note: item.catatan,
           }));
           updateHistoryAndStorage(mapped);
+          syncHydrationTargetStorage(
+            {
+              penambahan_cairan_ml: json.penambahan_cairan_ml,
+              target_dinamis: json.target_dinamis,
+            },
+            Number(json.penambahan_cairan_ml || 0),
+            Number(json.target_dinamis || 0)
+          );
         }
       })
       .catch((error: unknown) => {
@@ -285,7 +349,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [numericUserId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -315,7 +379,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [numericUserId]);
 
   const handleAddDrink = async (amount: number, timeStr?: string) => {
     const now = new Date();
@@ -348,6 +412,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       updateHistoryAndStorage(
         updated.map((item) => (item.id === tempId ? savedDrink : item))
       );
+      syncHydrationTargetStorage(json?.target_hidrasi, bonusWaterMl, totalWaterTarget);
       window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
     } catch (error: unknown) {
       updateHistoryAndStorage(history);
@@ -410,6 +475,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
           throw new Error(body?.detail || "Gagal memperbarui catatan hidrasi.");
         }
         setWaterError("");
+        window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
       } catch (error: unknown) {
         setWaterError(
           error instanceof Error ? error.message : "Gagal memperbarui catatan hidrasi."
@@ -434,6 +500,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
           throw new Error(body?.detail || "Gagal menghapus catatan hidrasi.");
         }
         setWaterError("");
+        window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
       } catch (error: unknown) {
         setWaterError(
           error instanceof Error ? error.message : "Gagal menghapus catatan hidrasi."
@@ -473,14 +540,30 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   const estimatedCalories = isDurationValid
     ? Math.round((selectedMet * 3.5 * weightKg * numericDuration) / 200)
     : null;
+  const previewBonusWaterMl = isDurationValid
+    ? hitungBonusAirAktivitas(selectedMet, numericDuration)
+    : 0;
 
-  const baseWaterTarget = getCurrentWaterTarget() || 0;
+  const baseWaterTarget =
+    getCurrentWaterTarget() || (weightKg > 0 ? Math.round(35 * weightKg) : 0);
   const userWeight = getCurrentBodyWeight()?.toString() || "";
-  const hasIntenseActivity = activityHistory.some(
-    (activity) => activity.met >= 6 && activity.durasi_menit >= 30
+  const intenseActivityCount = activityHistory.filter(
+    (activity) =>
+      hitungBonusAirAktivitas(activity.met, activity.durasi_menit) > 0
+  ).length;
+  const bonusWaterMl = activityHistory.reduce(
+    (total, activity) =>
+      total + hitungBonusAirAktivitas(activity.met, activity.durasi_menit),
+    0
   );
-  const totalWaterTarget = baseWaterTarget + (hasIntenseActivity ? 400 : 0);
-  const progress = Math.round((hydration / totalWaterTarget) * 100);
+  const totalWaterTarget = baseWaterTarget + bonusWaterMl;
+
+  useEffect(() => {
+    syncHydrationTargetStorage(null, bonusWaterMl, totalWaterTarget);
+  }, [bonusWaterMl, totalWaterTarget]);
+
+  const progress =
+    totalWaterTarget > 0 ? Math.round((hydration / totalWaterTarget) * 100) : 0;
   const remainingHydration = Math.max(0, totalWaterTarget - hydration);
   const totalActivityDuration = activityHistory.reduce(
     (total, activity) => total + activity.durasi_menit,
@@ -505,10 +588,11 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     },
     {
       label: "Bonus air olahraga",
-      value: `${hasIntenseActivity ? 400 : 0} ml`,
-      detail: hasIntenseActivity
-        ? "Aktivitas intens tercatat"
-        : "Belum ada aktivitas intens 30 menit",
+      value: `${bonusWaterMl.toLocaleString("id-ID")} ml`,
+      detail:
+        intenseActivityCount > 0
+          ? `${intenseActivityCount} aktivitas intens tercatat`
+          : "Belum ada aktivitas intens 30 menit",
       Icon: Droplets,
     },
   ];
@@ -561,10 +645,19 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         throw new Error("Respons server saat menyimpan aktivitas tidak valid.");
       }
 
-      setActivityHistory((current) =>
-        sortActivityHistory([...current, activity])
+      const nextActivities = sortActivityHistory([...activityHistory, activity]);
+      const nextBonus = nextActivities.reduce(
+        (total, item) =>
+          total + hitungBonusAirAktivitas(item.met, item.durasi_menit),
+        0
       );
+      setActivityHistory(nextActivities);
       setSaved(true);
+      syncHydrationTargetStorage(
+        body?.target_hidrasi,
+        nextBonus,
+        baseWaterTarget + nextBonus
+      );
       window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
 
       try {
@@ -617,8 +710,19 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       if (!response.ok) {
         throw new Error(body?.detail || "Gagal menghapus aktivitas.");
       }
-      setActivityHistory((current) =>
-        current.filter((activity) => activity.id_activity_log !== id)
+      const nextActivities = activityHistory.filter(
+        (item) => item.id_activity_log !== id
+      );
+      const nextBonus = nextActivities.reduce(
+        (total, item) =>
+          total + hitungBonusAirAktivitas(item.met, item.durasi_menit),
+        0
+      );
+      setActivityHistory(nextActivities);
+      syncHydrationTargetStorage(
+        body?.target_hidrasi,
+        nextBonus,
+        baseWaterTarget + nextBonus
       );
       if (activity) {
         try {
@@ -692,15 +796,53 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         throw new Error(body?.detail || "Gagal memperbarui aktivitas.");
       }
 
-      setActivityHistory((current) =>
-        sortActivityHistory(
-          current.map((activity) =>
-            activity.id_activity_log === body.data.id_activity_log
-              ? body.data
-              : activity
-          )
+      const updatedItem: SavedActivity = body.data;
+      const nextActivities = sortActivityHistory(
+        activityHistory.map((activity) =>
+          activity.id_activity_log === updatedItem.id_activity_log
+            ? updatedItem
+            : activity
         )
       );
+      const nextBonus = nextActivities.reduce(
+        (total, item) =>
+          total + hitungBonusAirAktivitas(item.met, item.durasi_menit),
+        0
+      );
+      setActivityHistory(nextActivities);
+      syncHydrationTargetStorage(
+        body?.target_hidrasi,
+        nextBonus,
+        baseWaterTarget + nextBonus
+      );
+
+      try {
+        const storageKey = `fitbite_activity_logs_${updatedItem.tanggal}`;
+        const storedLogs = localStorage.getItem(storageKey);
+        const parsedLogs: unknown = storedLogs ? JSON.parse(storedLogs) : [];
+        if (Array.isArray(parsedLogs)) {
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify(
+              parsedLogs.map((log) =>
+                typeof log === "object" &&
+                log !== null &&
+                "id" in log &&
+                log.id === updatedItem.id_activity_log
+                  ? {
+                      ...log,
+                      durationMinutes: updatedItem.durasi_menit,
+                      calories: updatedItem.kalori_terbakar,
+                    }
+                  : log
+              )
+            )
+          );
+        }
+      } catch {
+        // ignore localStorage sync error on edit
+      }
+
       setEditingActivity(null);
       window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
     } catch (error: unknown) {
@@ -792,6 +934,10 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                     activityOptions.find(
                       (option) => option.name === activity.nama_aktivitas
                     )?.icon ?? Footprints;
+                  const itemBonusMl = hitungBonusAirAktivitas(
+                    activity.met,
+                    activity.durasi_menit
+                  );
                   return (
                     <div key={activity.id_activity_log}>
                       <div className="flex items-center gap-3">
@@ -806,9 +952,9 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                         </div>
                         <strong className="text-sm text-[#124b39]">{Math.round(activity.kalori_terbakar)} kkal</strong>
                       </div>
-                      {activity.met >= 6 && activity.durasi_menit >= 30 && (
+                      {itemBonusMl > 0 && (
                         <span className="ml-[50px] mt-2 inline-block rounded-full bg-[#ecf5f7] px-2.5 py-1 text-[11px] font-semibold text-[#4b8dab]">
-                          Bonus air +400 ml
+                          Bonus air +{itemBonusMl.toLocaleString("id-ID")} ml
                         </span>
                       )}
                       <div className="mt-4 flex justify-end text-[11px] text-[#728078] gap-2">
@@ -923,6 +1069,12 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                   <span className="text-[10px] text-[#728078]">
                     {selected.met} × 3,5 × {weightKg.toLocaleString("id-ID")} kg ÷ 200 × {duration || 0} menit
                   </span>
+                  {previewBonusWaterMl > 0 && (
+                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#ecf5f7] px-2.5 py-0.5 text-[11px] font-semibold text-[#4b8dab]">
+                      <Droplets className="h-3 w-3" />
+                      Target minum otomatis bertambah +{previewBonusWaterMl.toLocaleString("id-ID")} ml (Bonus Olahraga)
+                    </span>
+                  )}
                 </div>
                 <span className="rounded-full bg-[#e4e9e0] px-2.5 py-1 text-[11px] text-[#728078]">
                   {saved ? "Tersimpan" : "Belum dicatat"}
@@ -1017,14 +1169,24 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                 </div>
               </div>
               <div className="mt-5">
-                <div className="mb-2 flex justify-between text-xs text-[#728078]">
-                  <span>Target hari ini</span>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#728078]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>Target hari ini</span>
+                    {bonusWaterMl > 0 && (
+                      <span
+                        data-testid="hydration-bonus-badge"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#ecf5f7] px-2.5 py-0.5 text-[11px] font-semibold text-[#4b8dab]"
+                      >
+                        +{bonusWaterMl.toLocaleString("id-ID")} ml (Bonus Olahraga)
+                      </span>
+                    )}
+                  </div>
                   <span className="font-semibold text-[#203d32]">{progress}%</span>
                 </div>
                 <div className="h-[7px] overflow-hidden rounded-full bg-[#f0f3ec]">
                   <div
                     className="h-full rounded-full bg-[#4b8dab] transition-all duration-300"
-                    style={{ width: `${Math.min(100, progress)}%` }}
+                    style={{ width: `${Math.max(0, Math.min(100, progress))}%` }}
                   />
                 </div>
               </div>
@@ -1079,18 +1241,18 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                   <span>
                     <strong className="block font-semibold">Bonus olahraga</strong>
                     <small className="text-[11px] text-[#728078]">
-                      {hasIntenseActivity
-                        ? "Aktivitas intens ≥30 menit tersimpan"
+                      {bonusWaterMl > 0
+                        ? "Kelipatan 400 ml per 30 menit aktivitas intens"
                         : "Aktivitas intens ≥30 menit belum dicatat"}
                     </small>
                   </span>
                   <strong className="font-bold text-[#167653]">
-                    +{hasIntenseActivity ? 400 : 0} ml
+                    +{bonusWaterMl.toLocaleString("id-ID")} ml
                   </strong>
                 </div>
               </div>
               <p className="mt-4 text-[10px] leading-[15px] text-[#728078]">
-                Bonus 400 ml diberikan satu kali jika ada aktivitas intens minimal 30 menit.
+                Bonus 400 ml diberikan per kelipatan 30 menit untuk setiap aktivitas intens (MET ≥ 6,0).
               </p>
             </section>
 
@@ -1146,7 +1308,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         <aside className="flex items-start gap-[11px] rounded-[10px] bg-[#eaf3e9] p-3.5 text-xs text-[#124b39]">
           <Info className="h-[18px] w-[18px] shrink-0 text-[#167653]" />
           <p>
-            Aktivitas tersimpan menambah sisa kalori. Hanya olahraga intens yang menambah target air. Menghapus aktivitas juga menyesuaikan kedua target secara otomatis.
+            Aktivitas tersimpan menambah sisa kalori. Hanya olahraga intens yang menambah target air (+400 ml per kelipatan 30 menit). Menghapus aktivitas juga menyesuaikan kedua target secara otomatis.
           </p>
         </aside>
       </section>

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.activity_log import ActivityLog
 from app.services.activity_recommendations import sarankanAktivitas
+from app.services.hydration_target import tambahTargetAktif
 
 router = APIRouter(prefix="/api/activity-logs", tags=["Activity Log"])
 activities_router = APIRouter(tags=["Activity Log"])
@@ -95,7 +96,12 @@ def create_met_activity_log(
     db.add(log)
     db.commit()
     db.refresh(log)
-    return {"status": "success", "data": _activity_data(log)}
+    target_hidrasi = tambahTargetAktif(db, id_user=log.id_user, tanggal=log.tanggal)
+    return {
+        "status": "success",
+        "data": _activity_data(log),
+        "target_hidrasi": target_hidrasi,
+    }
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -107,7 +113,12 @@ def create_activity_log(
     db.add(log)
     db.commit()
     db.refresh(log)
-    return {"status": "success", "data": _activity_data(log)}
+    target_hidrasi = tambahTargetAktif(db, id_user=log.id_user, tanggal=log.tanggal)
+    return {
+        "status": "success",
+        "data": _activity_data(log),
+        "target_hidrasi": target_hidrasi,
+    }
 
 
 @router.get("/{id_user}")
@@ -152,7 +163,12 @@ def update_activity_log(
     )
     db.commit()
     db.refresh(log)
-    return {"status": "success", "data": _activity_data(log)}
+    target_hidrasi = tambahTargetAktif(db, id_user=log.id_user, tanggal=log.tanggal)
+    return {
+        "status": "success",
+        "data": _activity_data(log),
+        "target_hidrasi": target_hidrasi,
+    }
 
 
 @router.delete("/{id_activity_log}")
@@ -164,6 +180,13 @@ def delete_activity_log(id_activity_log: int, db: Session = Depends(get_db)):
     )
     if log is None:
         raise HTTPException(status_code=404, detail="Catatan aktivitas tidak ditemukan.")
+    user_id = log.id_user
+    log_date = log.tanggal
     db.delete(log)
     db.commit()
-    return {"status": "success", "message": "Catatan aktivitas berhasil dihapus."}
+    target_hidrasi = tambahTargetAktif(db, id_user=user_id, tanggal=log_date)
+    return {
+        "status": "success",
+        "message": "Catatan aktivitas berhasil dihapus.",
+        "target_hidrasi": target_hidrasi,
+    }
