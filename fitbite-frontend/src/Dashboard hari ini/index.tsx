@@ -21,13 +21,12 @@ import {
 } from "lucide-react";
 
 import { HealthAppSidebarSection } from "../FotoAi/HealthAppSidebarSection";
+import { MemberHeaderActions } from "../components/MemberHeaderActions";
 import { MealLogModal } from "./MealLogModal";
 import { loadCalorieTarget } from "../calorieTargets";
 import {
   getAuthUser,
   getAuthUserFirstName,
-  getAuthUserInitials,
-  getAuthUserName,
   getNumericUserId,
 } from "../utils/auth";
 import {
@@ -700,20 +699,7 @@ export const DashboardHariIni = () => {
             <span className="rounded-full bg-[#f0f3ec] px-3 py-1.5 text-[11px] font-semibold text-[#728078]">
               {isLoadingDashboard ? "Memuat data..." : "Data hari ini"}
             </span>
-            <button
-              type="button"
-              aria-label="Notifikasi"
-              className="relative hidden text-[#728078] sm:block"
-            >
-              <Bell size={19} />
-              <span className="absolute -right-0.5 top-0 h-1.5 w-1.5 rounded-full bg-[#167653]" />
-            </button>
-            <div
-              aria-label={`Profil ${getAuthUserName(authUser)}`}
-              className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[#dcebb2] text-[11px] font-bold text-[#203d32]"
-            >
-              {getAuthUserInitials(authUser)}
-            </div>
+            <MemberHeaderActions />
           </div>
         </header>
 

@@ -288,6 +288,10 @@ def get_analytics_trends(
         has_food_logs = food_row is not None and int(food_row.jumlah_log or 0) > 0
         has_act_logs = act_row is not None and int(act_row.jumlah_log or 0) > 0
         has_water_logs = water_row is not None and int(water_row.jumlah_log or 0) > 0
+        has_activity_record = has_act_logs or (
+            eval_row is not None
+            and (eval_row.durasi_olahraga > 0 or eval_row.kalori_olahraga > 0)
+        )
 
         if has_food_logs:
             kalori_masuk = round(float(food_row.kalori_masuk or 0.0), 1)
@@ -330,12 +334,16 @@ def get_analytics_trends(
             target_kalori = DEFAULT_CALORIE_TARGET
 
         reference_weight = (
-            float(active_weight_log.berat_kg)
-            if active_weight_log is not None and active_weight_log.berat_kg > 0
+            profile_initial_weight
+            if not weight_by_date and profile_initial_weight is not None
             else (
-                float(active_target_record.berat_kg)
-                if active_target_record is not None and active_target_record.berat_kg > 0
-                else profile_initial_weight
+                float(active_weight_log.berat_kg)
+                if active_weight_log is not None and active_weight_log.berat_kg > 0
+                else (
+                    float(active_target_record.berat_kg)
+                    if active_target_record is not None and active_target_record.berat_kg > 0
+                    else profile_initial_weight
+                )
             )
         )
         if reference_weight is not None and reference_weight > 0:
@@ -380,17 +388,21 @@ def get_analytics_trends(
                 persentase_hidrasi=persentase_hidrasi,
                 ada_catatan_berat=recorded_weight is not None,
                 ada_catatan_kalori=ada_catatan_kalori,
+                ada_catatan_aktivitas=has_activity_record,
                 ada_catatan_hidrasi=ada_catatan_hidrasi,
             )
         )
 
     latest_known_weight: Optional[float] = None
-    if latest_weight_log is not None:
+    if weight_by_date:
+        latest_in_range_log = list(weight_by_date.values())[-1]
+        latest_known_weight = round(float(latest_in_range_log.berat_kg), 1)
+    elif profile_initial_weight is not None:
+        latest_known_weight = profile_initial_weight
+    elif latest_weight_log is not None:
         latest_known_weight = round(float(latest_weight_log.berat_kg), 1)
     elif sorted_target_dates:
         latest_known_weight = round(float(targets_by_date[sorted_target_dates[-1]].berat_kg), 1)
-    elif profile_initial_weight is not None:
-        latest_known_weight = profile_initial_weight
 
     earliest_known_weight = profile_initial_weight
     if earliest_known_weight is None and sorted_target_dates:
@@ -427,11 +439,11 @@ def get_analytics_trends(
             profile_target_weight,
         ),
         arah_tren=_determine_weight_trend(weight_history, earliest_known_weight),
-        jumlah_catatan=len(weight_history),
+        jumlah_catatan=sum(1 for point in daily_points if point.ada_catatan_berat),
     )
 
     calorie_days = [p for p in daily_points if p.ada_catatan_kalori]
-    activity_days = [p for p in daily_points if p.kalori_terbakar > 0]
+    activity_days = [p for p in daily_points if p.ada_catatan_aktivitas]
     total_kalori_masuk = round(sum(p.kalori_masuk for p in daily_points), 1)
     total_kalori_terbakar = round(sum(p.kalori_terbakar for p in daily_points), 1)
 

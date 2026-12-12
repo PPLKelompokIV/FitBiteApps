@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   getAuthUser,
   getAuthUserFirstName,
-  getAuthUserInitials,
   getAuthUserName,
   logout,
 } from "../utils/auth";
@@ -20,13 +19,15 @@ import {
   User,
   ArrowUpRight,
   ChevronRight,
-  Bell,
   Sparkles,
   Check,
   Heart,
   type LucideIcon,
 } from "lucide-react";
 import identitasFitbite from "../assets/Identitas FitBite (1).png";
+import { DateNavigator } from "../components/DateNavigator";
+import { MemberHeaderActions } from "../components/MemberHeaderActions";
+import { formatWibDate } from "../utils/date";
 
 // ==========================================
 // 1. TYPES DEFINITIONS
@@ -204,7 +205,7 @@ export const BodyCheckSidebar = (): ReactElement => {
 // 3. TOP BREADCRUMB & HEADER
 // ==========================================
 
-export const BodyCheckHeader = (): ReactElement => {
+export const BodyCheckHeader = ({ isSaved }: { isSaved: boolean }): ReactElement => {
   const authUser = getAuthUser();
 
   return (
@@ -223,23 +224,10 @@ export const BodyCheckHeader = (): ReactElement => {
       {/* Right Actions */}
       <div className="inline-flex items-center gap-4">
         <span className="rounded-full bg-[#e8ece3] px-3 py-1 text-[11px] font-medium leading-[16.5px] text-[#5c6b62]">
-          Data contoh
+          {isSaved ? "Data tersimpan" : "Belum disimpan"}
         </span>
 
-        <button
-          type="button"
-          aria-label="Notifikasi"
-          className="relative flex h-8 w-8 items-center justify-center rounded-full hover:bg-[#e8ece3] transition-colors"
-        >
-          <Bell className="h-[18px] w-[18px] text-[#203d32]" />
-          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#167653]" />
-        </button>
-
-        <div className="flex h-[32px] w-[32px] items-center justify-center rounded-full bg-[#dcebb2]">
-          <span className="text-[11px] font-bold text-[#203d32]">
-            {getAuthUserInitials(authUser)}
-          </span>
-        </div>
+        <MemberHeaderActions />
       </div>
     </header>
   );
@@ -251,9 +239,17 @@ export const BodyCheckHeader = (): ReactElement => {
 
 interface BodyCheckBannerProps {
   isSaved: boolean;
+  selectedDate: string;
+  today: string;
+  onDateChange: (date: string) => void;
 }
 
-export const BodyCheckBanner = ({ isSaved }: BodyCheckBannerProps): ReactElement => {
+export const BodyCheckBanner = ({
+  isSaved,
+  selectedDate,
+  today,
+  onDateChange,
+}: BodyCheckBannerProps): ReactElement => {
   const firstName = getAuthUserFirstName();
 
   return (
@@ -270,12 +266,20 @@ export const BodyCheckBanner = ({ isSaved }: BodyCheckBannerProps): ReactElement
             className="h-10 w-10 text-amber-400 sm:h-11 sm:w-11"
           />
         </h1>
-        <p className="mt-1 text-xs text-[#7a8c82]">
-          Senin, 19 Oktober 2026 • 06.45 WIB •{" "}
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-[#7a8c82]">
+          {formatWibDate(selectedDate, {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })} • WIB •{" "}
           <span className={isSaved ? "text-[#1a6e4d] font-bold" : ""}>
             {isSaved ? "Tersimpan" : "Belum disimpan"}
           </span>
-        </p>
+          </p>
+          <DateNavigator date={selectedDate} today={today} onChange={onDateChange} />
+        </div>
       </div>
 
       {/* Information Notice Banner */}
@@ -285,9 +289,9 @@ export const BodyCheckBanner = ({ isSaved }: BodyCheckBannerProps): ReactElement
       >
         <SunMedium className="h-4 w-4 shrink-0 text-[#1a6e4d]" />
         <span>
-          {isSaved 
-            ? "Body Check untuk hari ini sudah direkam. Terus pantau aktivitas dan hidrasimu ya!" 
-            : "Satu check-in setiap hari. Luangkan satu menit sebelum memulai aktivitas; target akan ditetapkan setelah kamu menyimpan."}
+          {isSaved
+            ? "Body Check untuk tanggal ini sudah direkam. Terus pantau aktivitas dan hidrasimu ya!"
+            : "Belum ada Body Check pada tanggal ini. Luangkan satu menit untuk mencatat kondisi tubuhmu."}
         </span>
       </section>
     </div>

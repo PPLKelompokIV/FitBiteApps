@@ -33,6 +33,7 @@ class DailyTrendPoint(BaseModel):
     persentase_hidrasi: float = Field(..., description="Persentase pencapaian target hidrasi harian (%)")
     ada_catatan_berat: bool = Field(..., description="Penanda apakah ada catatan berat badan pada tanggal ini")
     ada_catatan_kalori: bool = Field(..., description="Penanda apakah ada catatan asupan kalori pada tanggal ini")
+    ada_catatan_aktivitas: bool = Field(..., description="Penanda apakah ada catatan aktivitas pada tanggal ini")
     ada_catatan_hidrasi: bool = Field(..., description="Penanda apakah ada catatan hidrasi pada tanggal ini")
 
 
@@ -189,6 +190,7 @@ class AnalyticsTrendsResponse(BaseModel):
                         "persentase_hidrasi": 82.6,
                         "ada_catatan_berat": True,
                         "ada_catatan_kalori": True,
+                        "ada_catatan_aktivitas": True,
                         "ada_catatan_hidrasi": True,
                     }
                 ],

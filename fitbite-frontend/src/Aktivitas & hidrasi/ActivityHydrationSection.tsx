@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useLocation } from "react-router-dom";
-import { getAuthUser, getAuthUserInitials, getNumericUserId } from "../utils/auth";
+import { getAuthUser, getNumericUserId } from "../utils/auth";
 import {
   getCurrentBodyWeight,
   getCurrentWaterTarget,
 } from "../utils/healthProfile";
+import { DateNavigator } from "../components/DateNavigator";
+import { MemberHeaderActions } from "../components/MemberHeaderActions";
+import { formatWibDate, getWibTodayKey } from "../utils/date";
 import {
   ChevronRight,
-  Bell,
-  Calendar,
   Clock,
   Flame,
   Droplets,
@@ -192,7 +193,6 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   const location = useLocation();
   const authUser = getAuthUser();
   const numericUserId = getNumericUserId(authUser);
-  const userInitials = getAuthUserInitials(authUser);
   const API_BASE = "http://127.0.0.1:8000/api/water-logs";
   const ACTIVITY_API_BASE = "http://127.0.0.1:8000/api/activity-logs";
   const ACTIVITY_CREATE_API_URL = "http://127.0.0.1:8000/api/activities/log";
@@ -209,6 +209,9 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   const [activityError, setActivityError] = useState("");
   const [isSavingActivity, setIsSavingActivity] = useState(false);
   const [waterError, setWaterError] = useState("");
+  const today = getWibTodayKey();
+  const [selectedDate, setSelectedDate] = useState(today);
+  const [serverBaseWaterTarget, setServerBaseWaterTarget] = useState<number | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -258,31 +261,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     }
   }, [location.hash, location.search]);
 
-  // Inisialisasi history dari localStorage atau initialDrinks
-  const [history, setHistory] = useState<Drink[]>(() => {
-    try {
-      const savedDrinks = localStorage.getItem("fitbite_water_drinks");
-      if (savedDrinks) {
-        const parsed = JSON.parse(savedDrinks);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      console.error("Gagal membaca cache hidrasi.");
-    }
-    return [];
-  });
-  const todayDate = new Date();
-  const todayLabel = todayDate.toLocaleDateString("id-ID", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  const todayShortLabel = todayDate.toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const [history, setHistory] = useState<Drink[]>([]);
 
   // State Modal Edit
   const [editingDrink, setEditingDrink] = useState<{ index: number; drink: Drink } | null>(null);
@@ -300,7 +279,13 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   const updateHistoryAndStorage = (newHistory: Drink[]) => {
     setHistory(newHistory);
     try {
-      localStorage.setItem("fitbite_water_drinks", JSON.stringify(newHistory));
+      localStorage.setItem(
+        `fitbite_water_drinks_${selectedDate}`,
+        JSON.stringify(newHistory),
+      );
+      if (selectedDate === today) {
+        localStorage.setItem("fitbite_water_drinks", JSON.stringify(newHistory));
+      }
     } catch {
       // ignore
     }
@@ -309,9 +294,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   // Catatan server adalah sumber kebenaran untuk perhitungan evaluasi.
   useEffect(() => {
     let isMounted = true;
-    const now = new Date();
-    const tanggal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    fetch(`${API_BASE}/${numericUserId}?tanggal=${tanggal}`)
+    fetch(`${API_BASE}/${numericUserId}?tanggal=${selectedDate}`)
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) {
@@ -328,14 +311,22 @@ export const ActivityAndHydrationSection = (): ReactElement => {
             note: item.catatan,
           }));
           updateHistoryAndStorage(mapped);
-          syncHydrationTargetStorage(
-            {
-              penambahan_cairan_ml: json.penambahan_cairan_ml,
-              target_dinamis: json.target_dinamis,
-            },
-            Number(json.penambahan_cairan_ml || 0),
-            Number(json.target_dinamis || 0)
+          setServerBaseWaterTarget(
+            Number.isFinite(Number(json.target_dasar_ml))
+              ? Number(json.target_dasar_ml)
+              : null,
           );
+          setWaterError("");
+          if (selectedDate === today) {
+            syncHydrationTargetStorage(
+              {
+                penambahan_cairan_ml: json.penambahan_cairan_ml,
+                target_dinamis: json.target_dinamis,
+              },
+              Number(json.penambahan_cairan_ml || 0),
+              Number(json.target_dinamis || 0)
+            );
+          }
         }
       })
       .catch((error: unknown) => {
@@ -349,13 +340,11 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     return () => {
       isMounted = false;
     };
-  }, [numericUserId]);
+  }, [numericUserId, selectedDate]);
 
   useEffect(() => {
     let isMounted = true;
-    const now = new Date();
-    const tanggal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    fetch(`${ACTIVITY_API_BASE}/${numericUserId}?tanggal=${tanggal}`)
+    fetch(`${ACTIVITY_API_BASE}/${numericUserId}?tanggal=${selectedDate}`)
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok) {
@@ -366,6 +355,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       .then((body) => {
         if (isMounted && Array.isArray(body.data)) {
           setActivityHistory(sortActivityHistory(body.data));
+          setActivityError("");
         }
       })
       .catch((error: unknown) => {
@@ -379,7 +369,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     return () => {
       isMounted = false;
     };
-  }, [numericUserId]);
+  }, [numericUserId, selectedDate]);
 
   const handleAddDrink = async (amount: number, timeStr?: string) => {
     const now = new Date();
@@ -398,7 +388,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id_user: numericUserId,
-          tanggal: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
+          tanggal: selectedDate,
           waktu: time,
           jumlah_ml: amount,
           catatan: "Air Putih",
@@ -412,7 +402,9 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       updateHistoryAndStorage(
         updated.map((item) => (item.id === tempId ? savedDrink : item))
       );
-      syncHydrationTargetStorage(json?.target_hidrasi, bonusWaterMl, totalWaterTarget);
+      if (selectedDate === today) {
+        syncHydrationTargetStorage(json?.target_hidrasi, bonusWaterMl, totalWaterTarget);
+      }
       window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
     } catch (error: unknown) {
       updateHistoryAndStorage(history);
@@ -545,7 +537,9 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     : 0;
 
   const baseWaterTarget =
-    getCurrentWaterTarget() || (weightKg > 0 ? Math.round(35 * weightKg) : 0);
+    serverBaseWaterTarget ??
+    getCurrentWaterTarget() ??
+    (weightKg > 0 ? Math.round(35 * weightKg) : 0);
   const userWeight = getCurrentBodyWeight()?.toString() || "";
   const intenseActivityCount = activityHistory.filter(
     (activity) =>
@@ -559,8 +553,10 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   const totalWaterTarget = baseWaterTarget + bonusWaterMl;
 
   useEffect(() => {
-    syncHydrationTargetStorage(null, bonusWaterMl, totalWaterTarget);
-  }, [bonusWaterMl, totalWaterTarget]);
+    if (selectedDate === today) {
+      syncHydrationTargetStorage(null, bonusWaterMl, totalWaterTarget);
+    }
+  }, [bonusWaterMl, selectedDate, today, totalWaterTarget]);
 
   const progress =
     totalWaterTarget > 0 ? Math.round((hydration / totalWaterTarget) * 100) : 0;
@@ -577,7 +573,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     {
       label: "Durasi bergerak",
       value: `${totalActivityDuration} menit`,
-      detail: `${activityHistory.length} aktivitas tercatat hari ini`,
+      detail: `${activityHistory.length} aktivitas tercatat pada tanggal ini`,
       Icon: Clock,
     },
     {
@@ -620,13 +616,12 @@ export const ActivityAndHydrationSection = (): ReactElement => {
     setActivityError("");
     setIsSavingActivity(true);
     try {
-      const now = new Date();
       const response = await fetch(ACTIVITY_CREATE_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id_user: numericUserId,
-          tanggal: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
+          tanggal: selectedDate,
           nama_aktivitas: selectedActivity,
           durasi_menit: durationToSave,
           waktu_mulai: startTime,
@@ -653,11 +648,13 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       );
       setActivityHistory(nextActivities);
       setSaved(true);
-      syncHydrationTargetStorage(
-        body?.target_hidrasi,
-        nextBonus,
-        baseWaterTarget + nextBonus
-      );
+      if (selectedDate === today) {
+        syncHydrationTargetStorage(
+          body?.target_hidrasi,
+          nextBonus,
+          baseWaterTarget + nextBonus
+        );
+      }
       window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
 
       try {
@@ -719,11 +716,13 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         0
       );
       setActivityHistory(nextActivities);
-      syncHydrationTargetStorage(
-        body?.target_hidrasi,
-        nextBonus,
-        baseWaterTarget + nextBonus
-      );
+      if (selectedDate === today) {
+        syncHydrationTargetStorage(
+          body?.target_hidrasi,
+          nextBonus,
+          baseWaterTarget + nextBonus
+        );
+      }
       if (activity) {
         try {
           const storageKey = `fitbite_activity_logs_${activity.tanggal}`;
@@ -810,11 +809,13 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         0
       );
       setActivityHistory(nextActivities);
-      syncHydrationTargetStorage(
-        body?.target_hidrasi,
-        nextBonus,
-        baseWaterTarget + nextBonus
-      );
+      if (selectedDate === today) {
+        syncHydrationTargetStorage(
+          body?.target_hidrasi,
+          nextBonus,
+          baseWaterTarget + nextBonus
+        );
+      }
 
       try {
         const storageKey = `fitbite_activity_logs_${updatedItem.tanggal}`;
@@ -865,13 +866,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
           <span className="rounded-full bg-[#f0f3ec] px-2.5 py-1 text-[11px] font-semibold text-[#728078]">
             Data tersimpan
           </span>
-          <button type="button" aria-label="Notifikasi" className="relative rounded p-1 text-[#728078]">
-            <Bell className="h-[19px] w-[19px]" />
-            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#167653]" />
-          </button>
-          <div className="flex h-[33px] w-[33px] items-center justify-center rounded-full bg-[#dcebb2] text-[11px] font-bold text-[#167653]">
-            {userInitials}
-          </div>
+          <MemberHeaderActions />
         </div>
       </header>
 
@@ -884,16 +879,27 @@ export const ActivityAndHydrationSection = (): ReactElement => {
               Bergerak cukup. Minum teratur.
             </h1>
             <p className="mt-1 text-[13px] text-[#728078]">
-              {todayLabel} • Catatan aktivitas dan hidrasi
+              {formatWibDate(selectedDate, {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })} • Catatan aktivitas dan hidrasi
             </p>
           </div>
-          <button
-            type="button"
-            className="flex min-h-11 items-center gap-2 rounded-[10px] border border-[#e1e7df] bg-white px-[18px] py-[11px] text-sm font-semibold text-[#167653] shadow-sm"
-          >
-            <Calendar className="h-[17px] w-[17px]" />
-            {todayShortLabel}
-          </button>
+          <DateNavigator
+            date={selectedDate}
+            today={today}
+            onChange={(date) => {
+              setSelectedDate(date);
+              setHistory([]);
+              setActivityHistory([]);
+              setServerBaseWaterTarget(null);
+              setSaved(false);
+              setActivityError("");
+              setWaterError("");
+            }}
+          />
         </div>
 
         {/* Ringkasan 3 Kartu */}
@@ -980,7 +986,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                 })}
                 {activityHistory.length === 0 && (
                   <p className="text-xs text-[#728078]">
-                    Belum ada aktivitas tersimpan untuk hari ini.
+                    Belum ada aktivitas tersimpan untuk tanggal ini.
                   </p>
                 )}
               </div>

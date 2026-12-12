@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronRight,
-  Bell,
   Check,
   ChevronDown,
   Target,
@@ -18,10 +17,6 @@ import {
   Loader2,
   X,
   Utensils,
-  RotateCcw,
-  Trash2,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import {
   getAuthUser,
@@ -29,6 +24,12 @@ import {
   getAuthUserName,
   getNumericUserId,
 } from "../utils/auth";
+import type { SyncStatus } from "../utils/syncStatus";
+import {
+  MemberHeaderActions,
+  useMemberNotifications,
+  type MemberNotification,
+} from "../components/MemberHeaderActions";
 import { subscribeBrowserPush } from "../utils/webPush";
 import {
   calculateCalorieTargets,
@@ -48,17 +49,6 @@ type Reminder = {
   description: string;
   time: string;
   hasBorderBottom?: boolean;
-};
-
-type NotificationItem = {
-  id_notification: number;
-  id_user: number;
-  kategori: string;
-  judul: string;
-  pesan: string;
-  waktu_kirim: string;
-  tautan_tujuan: string;
-  sudah_dibaca: boolean;
 };
 
 // Lokasi file audio di dalam folder fitbite-frontend/public/notification.mp3
@@ -202,7 +192,6 @@ export const ProfileAndReminderSettingsSection = () => {
   )?.id_user;
   const numericUserId = getNumericUserId(authUser);
   const userInitials = getAuthUserInitials(authUser);
-  const bellDropdownRef = useRef<HTMLDivElement | null>(null);
   const triggeredRemindersRef = useRef<Set<string>>(new Set());
   const reminderCheckInFlightRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -210,6 +199,7 @@ export const ProfileAndReminderSettingsSection = () => {
   const [personalization, setPersonalization] = useState(false);
   const [healthProfile, setHealthProfile] = useState<HealthProfile | null>(null);
   const [profileError, setProfileError] = useState("");
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("Memuat data");
   const [targetWeight, setTargetWeight] = useState("");
   const [foodPhotos, setFoodPhotos] = useState(false);
   const [remindersList, setRemindersList] = useState<Reminder[]>(defaultReminders);
@@ -237,9 +227,15 @@ export const ProfileAndReminderSettingsSection = () => {
           profile.target_berat_badan_kg?.toString().replace(".", ",") || "",
         );
         setPersonalization(profile.persetujuan_personalisasi);
+        setSyncStatus((current) =>
+          current === "Gagal sinkron" || current === "Data tersimpan"
+            ? current
+            : "Data tersinkron",
+        );
       })
       .catch((error: unknown) => {
         if (active) {
+          setSyncStatus("Gagal sinkron");
           setProfileError(
             error instanceof Error ? error.message : "Gagal memuat profil kesehatan.",
           );
@@ -367,14 +363,24 @@ export const ProfileAndReminderSettingsSection = () => {
     }
   };
 
-  // State Notifikasi In-App (FIT-53, FIT-54, FIT-55, FIT-56)
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    []
-  );
-  const [isBellDropdownOpen, setIsBellDropdownOpen] = useState(false);
-
-  // Hitung otomatis jumlah notifikasi yang belum dibaca (sudah_dibaca === false)
-  const unreadCount = notifications.filter((n) => !n.sudah_dibaca).length;
+  const notificationActions = useMemberNotifications(true, (success) => {
+    setSyncStatus((current) =>
+      success
+        ? current === "Gagal sinkron" || current === "Data tersimpan"
+          ? current
+          : "Data tersinkron"
+        : "Gagal sinkron",
+    );
+  });
+  const {
+    notifications,
+    setNotifications,
+    setIsBellDropdownOpen,
+    unreadCount,
+    handleNotificationClick: markNotificationAsRead,
+    handleMarkAllAsRead: markAllNotificationsAsRead,
+    handleResetNotifications: resetNotifications,
+  } = notificationActions;
 
   // State untuk Toast Notification Elegan
   const [toast, setToast] = useState<{
@@ -423,25 +429,14 @@ export const ProfileAndReminderSettingsSection = () => {
     }
   }, [activeUserId, authUser?.email]);
 
-  // Tutup dropdown lonceng saat klik di luar area dropdown
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        bellDropdownRef.current &&
-        !bellDropdownRef.current.contains(event.target as Node)
-      ) {
-        setIsBellDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
   // 2. Ambil data konfigurasi jadwal dari database PostgreSQL via FastAPI
   useEffect(() => {
     const fetchSavedReminders = async () => {
       try {
         const response = await fetch(`http://127.0.0.1:8000/api/reminders/${numericUserId}`);
+        if (!response.ok) {
+          throw new Error(`Gagal memuat pengingat (${response.status}).`);
+        }
         const resData = await response.json();
 
         const dataList = Array.isArray(resData) ? resData : resData.data || [];
@@ -467,7 +462,13 @@ export const ProfileAndReminderSettingsSection = () => {
             })
           );
         }
+        setSyncStatus((current) =>
+          current === "Gagal sinkron" || current === "Data tersimpan"
+            ? current
+            : "Data tersinkron",
+        );
       } catch (err) {
+        setSyncStatus("Gagal sinkron");
         console.error("Gagal memuat jadwal dari database:", err);
       } finally {
         setRemindersLoaded(true);
@@ -475,27 +476,6 @@ export const ProfileAndReminderSettingsSection = () => {
     };
 
     fetchSavedReminders();
-  }, [numericUserId]);
-
-  // 3. FIT-55: Ambil daftar notifikasi milik pengguna aktif
-  const fetchNotifications = async (autoSeed = false) => {
-    try {
-      const response = await fetch(
-        `http://127.0.0.1:8000/api/notifications/${numericUserId}?auto_seed=${autoSeed}`
-      );
-      if (response.ok) {
-        const resData = await response.json();
-        if (Array.isArray(resData.data)) {
-          setNotifications(resData.data);
-        }
-      }
-    } catch (err) {
-      console.warn("Menggunakan data notifikasi lokal:", err);
-    }
-  };
-
-  useEffect(() => {
-    fetchNotifications(false);
   }, [numericUserId]);
 
   // 4. Scheduler Real-Time saat tab terbuka dengan proteksi anti-duplikat & soundtrack
@@ -631,89 +611,24 @@ export const ProfileAndReminderSettingsSection = () => {
     };
   }, [remindersList, enabledReminders, remindersLoaded]);
 
-  // FIT-55 & FIT-56: Tandai 1 notifikasi sudah dibaca (PATCH) & arahkan (redirect) ke halaman log terkait
-  const handleNotificationClick = async (item: NotificationItem) => {
-    setNotifications((prev) =>
-      prev.map((n) =>
-        n.id_notification === item.id_notification
-          ? { ...n, sudah_dibaca: true }
-          : n
-      )
-    );
+  const handleNotificationClick = (item: MemberNotification) =>
+    markNotificationAsRead(item);
 
-    try {
-      await fetch(
-        `http://127.0.0.1:8000/api/notifications/${item.id_notification}/read`,
-        {
-          method: "PATCH",
-        }
-      );
-    } catch (err) {
-      console.warn("Gagal update status baca ke server:", err);
-    }
-
-    setIsBellDropdownOpen(false);
-    if (item.tautan_tujuan) {
-      navigate(item.tautan_tujuan);
-    }
-  };
-
-  // FIT-55: Tandai semua notifikasi telah dibaca (PATCH /read-all)
   const handleMarkAllAsRead = async () => {
-    setNotifications((prev) =>
-      prev.map((n) => ({ ...n, sudah_dibaca: true }))
-    );
-
-    try {
-      await fetch(`http://127.0.0.1:8000/api/notifications/user/${numericUserId}/read-all`, {
-        method: "PATCH",
-      });
-    } catch (err) {
-      console.warn("Gagal menandai semua dibaca di server:", err);
-    }
-
+    await markAllNotificationsAsRead();
     showToastMsg(
       "Notifikasi Diperbarui",
       "Semua pemberitahuan telah ditandai sudah dibaca.",
-      "success"
+      "success",
     );
   };
 
-  // Helper untuk mengosongkan daftar notifikasi (pengujian Empty State FIT-53)
-  const handleClearNotifications = async () => {
-    setNotifications([]);
-    try {
-      await fetch(`http://127.0.0.1:8000/api/notifications/user/${numericUserId}/clear`, {
-        method: "DELETE",
-      });
-    } catch {
-      // Abaikan jika offline
-    }
-  };
-
-  // Helper untuk mereset notifikasi bawaan sekaligus membersihkan flag trigger lokal
-  const handleResetNotifications = async () => {
+  const handleResetNotifications = () => {
     triggeredRemindersRef.current.clear();
     Object.keys(localStorage)
       .filter((key) => key.startsWith("fitbite_triggered_"))
       .forEach((key) => localStorage.removeItem(key));
-
-    try {
-      const res = await fetch(
-        `http://127.0.0.1:8000/api/notifications/user/${numericUserId}/reset`,
-        {
-          method: "POST",
-        }
-      );
-      if (res.ok) {
-        const resData = await res.json();
-        setNotifications(resData.data || []);
-        return;
-      }
-    } catch {
-      // Fallback
-    }
-    setNotifications([]);
+    return resetNotifications();
   };
 
   // Helper ikon berdasarkan kategori notifikasi
@@ -808,6 +723,7 @@ export const ProfileAndReminderSettingsSection = () => {
       const result = await response.json();
 
       if (!response.ok) {
+        setSyncStatus("Gagal sinkron");
         const errorDetail =
           result.detail?.[0]?.msg ||
           result.detail ||
@@ -817,6 +733,7 @@ export const ProfileAndReminderSettingsSection = () => {
       }
 
       setSaved(true);
+      setSyncStatus("Data tersimpan");
       showToastMsg(
         "Pengaturan Tersimpan",
         "Jadwal pengingat harianmu berhasil diperbarui ke sistem.",
@@ -824,6 +741,7 @@ export const ProfileAndReminderSettingsSection = () => {
       );
       setTimeout(() => setSaved(false), 3500);
     } catch (err) {
+      setSyncStatus("Gagal sinkron");
       console.error("Gagal koneksi ke server backend:", err);
       showToastMsg(
         "Koneksi Gagal",
@@ -1013,177 +931,21 @@ export const ProfileAndReminderSettingsSection = () => {
 
           <div className="inline-flex items-center gap-4">
             <span className="rounded-full bg-[#e8ece3] px-3 py-1 text-[11px] font-medium leading-[16.5px] text-[#5c6b62]">
-              Data contoh
+              {syncStatus}
             </span>
 
-            {/* Container Ikon Lonceng & Dropdown In-App Notification (FIT-54) */}
-            <div ref={bellDropdownRef} className="relative">
-              <button
-                type="button"
-                aria-label="Notifikasi"
-                aria-expanded={isBellDropdownOpen}
-                onClick={() => setIsBellDropdownOpen((prev) => !prev)}
-                className="relative flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#e8ece3] transition-colors cursor-pointer"
-              >
-                <Bell className="h-[18px] w-[18px] text-[#203d32]" />
-                {unreadCount > 0 && (
-                  <span
-                    data-testid="notification-badge"
-                    className="absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#167653] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[#f6f7f2]"
-                  >
-                    {unreadCount}
-                  </span>
-                )}
-              </button>
-
-              {/* Dropdown Daftar In-App Notification (FIT-54, FIT-55, FIT-56) */}
-              {isBellDropdownOpen && (
-                <div
-                  role="region"
-                  aria-label="Dropdown daftar notifikasi"
-                  className="absolute right-0 top-[46px] z-50 flex w-[380px] flex-col gap-3 rounded-[16px] border border-[#e1e7df] bg-white p-4 shadow-[0_12px_32px_rgba(32,61,50,0.14)]"
-                >
-                  <div className="flex items-center justify-between border-b border-[#edf1eb] pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-[#203d32]">
-                        Notifikasi
-                      </h3>
-                      <span className="rounded-full bg-[#eaf3e9] px-2 py-0.5 text-[10px] font-semibold text-[#167653]">
-                        {unreadCount} belum dibaca
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {/* Tombol Toggle Suara & Tes Soundtrack */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = !soundEnabled;
-                          setSoundEnabled(next);
-                          if (next) playNotificationSound(true);
-                        }}
-                        title={
-                          soundEnabled
-                            ? "Suara notifikasi aktif (klik untuk bisukan)"
-                            : "Suara notifikasi dibisukan (klik untuk aktifkan)"
-                        }
-                        className="rounded-md p-1 text-[#167653] hover:bg-[#eaf3e9] transition-colors cursor-pointer"
-                      >
-                        {soundEnabled ? (
-                          <Volume2 className="h-3.5 w-3.5" />
-                        ) : (
-                          <VolumeX className="h-3.5 w-3.5 text-[#728078]" />
-                        )}
-                      </button>
-
-                      {unreadCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleMarkAllAsRead}
-                          className="text-[11px] font-semibold text-[#167653] hover:underline cursor-pointer"
-                        >
-                          Tandai Semua Telah Dibaca
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {notifications.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
-                      <BellOff className="h-6 w-6 text-[#728078]" />
-                      <p className="text-xs font-semibold text-[#203d32]">
-                        Daftar notifikasi masih kosong
-                      </p>
-                      <p className="text-[11px] text-[#728078]">
-                        Belum ada riwayat pemberitahuan untuk saat ini.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleResetNotifications}
-                        className="mt-1 inline-flex items-center gap-1 rounded-lg bg-[#eaf3e9] px-3 py-1.5 text-[11px] font-semibold text-[#167653] hover:bg-[#dcebb2] transition-colors cursor-pointer"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>Muat ulang contoh</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex max-h-[320px] flex-col gap-2 overflow-y-auto pr-0.5">
-                      {notifications.map((notif) => (
-                        <button
-                          key={notif.id_notification}
-                          type="button"
-                          onClick={() => handleNotificationClick(notif)}
-                          className={`flex w-full items-start gap-3 rounded-xl p-3 text-left transition-colors cursor-pointer ${
-                            !notif.sudah_dibaca
-                              ? "bg-[#eaf3e9] hover:bg-[#dfeee0]"
-                              : "bg-white hover:bg-[#f6f7f2]"
-                          }`}
-                        >
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#167653] shadow-2xs">
-                            {renderNotificationIcon(notif.kategori)}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold text-[#203d32]">
-                              {notif.judul}
-                            </p>
-                            <p className="mt-0.5 text-[11px] leading-[15px] text-[#5c6b62]">
-                              {notif.pesan}
-                            </p>
-                            <p className="mt-1 text-[10px] text-[#728078]">
-                              {notif.waktu_kirim}
-                            </p>
-                          </div>
-                          {!notif.sudah_dibaca && (
-                            <span
-                              aria-label="Belum dibaca"
-                              className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#167653]"
-                            />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2 border-t border-[#edf1eb] pt-2 text-[10px] text-[#728078]">
-                    <span className="truncate">Klik item ke halaman log</span>
-                    <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => playNotificationSound(true)}
-                        className="inline-flex items-center gap-1 font-medium text-[#167653] hover:underline cursor-pointer"
-                      >
-                        <Volume2 className="h-3 w-3" />
-                        <span>Tes suara</span>
-                      </button>
-                      {notifications.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={handleClearNotifications}
-                          className="inline-flex items-center gap-1 text-[#b15348] hover:underline cursor-pointer"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          <span>Kosongkan</span>
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={handleResetNotifications}
-                        className="inline-flex items-center gap-1 text-[#167653] hover:underline cursor-pointer"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>Reset</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex h-[32px] w-[32px] items-center justify-center rounded-full bg-[#dcebb2]">
-              <span className="text-[11px] font-bold text-[#203d32]">
-                {userInitials}
-              </span>
-            </div>
+            <MemberHeaderActions
+              notificationController={notificationActions}
+              soundEnabled={soundEnabled}
+              onToggleSound={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) playNotificationSound(true);
+              }}
+              onTestSound={() => playNotificationSound(true)}
+              onMarkAllAsRead={handleMarkAllAsRead}
+              onResetNotifications={handleResetNotifications}
+            />
           </div>
         </header>
 

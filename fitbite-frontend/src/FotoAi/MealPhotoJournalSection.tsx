@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { getAuthUserInitials } from "../utils/auth";
+import type { SyncStatus } from "../utils/syncStatus";
 import {
   ChevronRight,
   Bell,
@@ -98,6 +99,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
   const [selectedMealType, setSelectedMealType] = useState("Makan siang");
   const [checked, setChecked] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("Belum disinkronkan");
   const [rows, setRows] = useState<Meal[]>(initialMeals);
   
   // Tanggal & waktu default otomatis mengikuti hari dan jam saat ini (zona waktu lokal)
@@ -196,6 +198,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
 
   const analyzePhoto = async (file: File) => {
     setIsAnalyzing(true);
+    setSyncStatus("Memuat data");
     setAnalysisError(null);
     setAnalysisSuccess(null);
 
@@ -214,7 +217,9 @@ export const MealPhotoJournalSection = (): ReactElement => {
       } else {
         setAnalysisError("AI tidak mendeteksi komponen makanan yang jelas. Silakan coba foto lain atau input manual.");
       }
+      setSyncStatus("Data tersinkron");
     } catch (err: any) {
+      setSyncStatus("Gagal sinkron");
       console.error("Error analyzing photo with 9Router AI:", err);
       const detailMsg =
         err?.response?.data?.detail ||
@@ -288,7 +293,9 @@ export const MealPhotoJournalSection = (): ReactElement => {
           nutrients: r.nutrients,
         })),
       });
+      setSyncStatus("Data tersimpan");
     } catch (err) {
+      setSyncStatus("Gagal sinkron");
       console.warn("Gagal simpan ke backend /api/meals/log, fallback ke storage lokal:", err);
     }
 
@@ -435,7 +442,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
         </nav>
         <div className="inline-flex items-center gap-4">
           <span className="rounded-full bg-[#f0f3ec] px-3 py-1 font-semibold text-[11px] text-[#728078]">
-            Data contoh
+            {syncStatus}
           </span>
           <button
             type="button"

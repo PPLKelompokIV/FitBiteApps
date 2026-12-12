@@ -4,12 +4,13 @@ import {
   loadHealthProfile,
   type HealthProfile,
 } from "../utils/healthProfile";
+import type { SyncStatus } from "../utils/syncStatus";
+import { MemberHeaderActions } from "../components/MemberHeaderActions";
 import areaTrenBerat from "./area-tren-berat.svg";
 import batangEnergi from "./batang-energi.svg";
 import garisTrenBerat from "./garis-tren-berat.svg";
 import vector from "./vector.svg";
 import vector11 from "./vector-11.svg";
-import vector12 from "./vector-12.svg";
 import vector13 from "./vector-13.svg";
 import vector14 from "./vector-14.svg";
 import vector15 from "./vector-15.svg";
@@ -68,15 +69,20 @@ export const ProgressDashboardSection = (): ReactElement => {
   const [period, setPeriod] = useState("14 hari");
   const [healthProfile, setHealthProfile] = useState<HealthProfile | null>(null);
   const [profileError, setProfileError] = useState("");
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("Memuat data");
 
   useEffect(() => {
     let active = true;
     loadHealthProfile()
       .then((profile) => {
-        if (active) setHealthProfile(profile);
+        if (active) {
+          setHealthProfile(profile);
+          setSyncStatus("Data tersinkron");
+        }
       })
       .catch((error: unknown) => {
         if (active) {
+          setSyncStatus("Gagal sinkron");
           setProfileError(
             error instanceof Error ? error.message : "Profil kesehatan tidak dapat dimuat.",
           );
@@ -145,23 +151,9 @@ export const ProgressDashboardSection = (): ReactElement => {
         </nav>
         <div className="inline-flex items-center gap-[18px]">
           <span className="bg-[#f0f3ec] px-2.5 py-1 rounded-[100px] [font-family:'Inter-SemiBold',Helvetica] font-semibold text-[#728078] text-[11px] leading-[16.5px]">
-            Data contoh
+            {syncStatus}
           </span>
-          <span
-            className="inline-flex items-center gap-[5px]"
-            aria-label="Notifikasi aktif"
-          >
-            <img className="w-[19px] h-[19px]" alt="" src={vector12} />
-            <span className="w-1.5 h-1.5 bg-[#167653] rounded-full" />
-          </span>
-          <div
-            className="flex w-[33px] h-[33px] items-center justify-center bg-[#dcebb2] rounded-[20px]"
-            aria-label="Profil NP"
-          >
-            <span className="[font-family:'Inter-Bold',Helvetica] font-bold text-[#203d32] text-[11px]">
-              NP
-            </span>
-          </div>
+          <MemberHeaderActions />
         </div>
       </header>
       <section className="flex flex-col items-start gap-6 pt-[30px] pb-7 px-9 relative self-stretch w-full">
