@@ -1,5 +1,11 @@
-from fastapi import APIRouter, HTTPException, status
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models.body_weight_log import BodyWeightLog
 
 router = APIRouter(tags=["Body Check & Target Cairan (FIT-47)"])
 
@@ -13,15 +19,37 @@ def hitung_target_cairan_dasar(berat_badan_kg: float) -> int:
     return round(35 * berat_badan_kg)
 
 class BodyCheckData(BaseModel):
-    weight: float = Field(..., gt=0, description="Berat badan dalam kg (harus > 0)")
+    id_user: int = Field(..., ge=1)
+    tanggal: date
+    weight: float = Field(..., gt=0, allow_inf_nan=False, description="Berat badan dalam kg (harus > 0)")
     sleepDuration: float = 0.0
     sleepQuality: str = ""
     energyLevel: int = 0
     plannedIntensity: str = ""
 
 @router.post("/api/body-check")
-async def create_body_check(data: BodyCheckData):
+async def create_body_check(data: BodyCheckData, db: Session = Depends(get_db)):
     try:
+        weight_log = (
+            db.query(BodyWeightLog)
+            .filter(
+                BodyWeightLog.id_user == data.id_user,
+                BodyWeightLog.tanggal == data.tanggal,
+            )
+            .first()
+        )
+        if weight_log is None:
+            weight_log = BodyWeightLog(
+                id_user=data.id_user,
+                tanggal=data.tanggal,
+                berat_kg=data.weight,
+            )
+            db.add(weight_log)
+        else:
+            weight_log.berat_kg = data.weight
+        db.commit()
+        db.refresh(weight_log)
+
         # Hitung target cairan dasar otomatis berdasarkan berat badan: 35 ml x berat badan (kg)
         water_ml = hitung_target_cairan_dasar(data.weight)
         water_formula = f"35 ml × {data.weight} kg"
@@ -42,6 +70,7 @@ async def create_body_check(data: BodyCheckData):
         return {
             "success": True, 
             "message": "Body check berhasil disimpan",
+            "id_body_weight_log": weight_log.id_body_weight_log,
             "overview": hasil_kalkulasi
         }
         

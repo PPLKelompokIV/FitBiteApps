@@ -7,9 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field
 class WeightPoint(BaseModel):
     tanggal: date = Field(..., description="Tanggal pencatatan berat badan (YYYY-MM-DD)")
     berat_badan_kg: float = Field(..., description="Berat badan tercatat dalam kilogram (kg)")
-    sumber: Literal["calorie_target", "health_profile"] = Field(
+    sumber: Literal["body_check", "calorie_target", "health_profile"] = Field(
         ...,
-        description="Sumber catatan berat badan",
+        description="Sumber catatan berat badan (Body Check atau data profil/target lama)",
     )
 
 

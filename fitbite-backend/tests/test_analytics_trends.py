@@ -293,6 +293,65 @@ def test_analytics_trends_falls_back_to_daily_evaluation_when_no_raw_logs(analyt
     assert point["persentase_hidrasi"] == 90.0
 
 
+def test_body_check_weight_is_aggregated_with_authenticated_profile(analytics_client):
+    client, session_factory = analytics_client
+    with session_factory() as db:
+        db.add(
+            HealthProfile(
+                id_user="fitbite-user-uuid",
+                berat_badan_awal_kg=72.0,
+                target_berat_badan_kg=65.0,
+                tujuan_kebugaran="lose",
+                tingkat_aktivitas="sedang",
+                persetujuan_personalisasi=True,
+            )
+        )
+        db.commit()
+
+    body_check_res = client.post(
+        "/api/body-check",
+        json={
+            "id_user": 17,
+            "tanggal": "2026-10-19",
+            "weight": 70.5,
+            "sleepDuration": 7.5,
+            "sleepQuality": "Nyenyak",
+            "energyLevel": 4,
+            "plannedIntensity": "Tinggi",
+        },
+    )
+    assert body_check_res.status_code == 200
+    assert body_check_res.json()["id_body_weight_log"] > 0
+
+    updated_body_check_res = client.post(
+        "/api/body-check",
+        json={"id_user": 17, "tanggal": "2026-10-19", "weight": 69.5},
+    )
+    assert updated_body_check_res.status_code == 200
+    assert (
+        updated_body_check_res.json()["id_body_weight_log"]
+        == body_check_res.json()["id_body_weight_log"]
+    )
+
+    trends_res = client.get(
+        "/api/analytics/trends",
+        params={
+            "id_user": 17,
+            "profile_user_id": "fitbite-user-uuid",
+            "start_date": "2026-10-19",
+            "end_date": "2026-10-19",
+        },
+    )
+    assert trends_res.status_code == 200
+    body = trends_res.json()
+
+    assert body["has_data"] is True
+    assert body["ringkasan"]["berat_badan"]["target_berat_kg"] == 65.0
+    assert body["tren_harian"][0]["berat_badan_kg"] == 69.5
+    assert body["tren_harian"][0]["target_air_dasar_ml"] == round(35 * 69.5)
+    assert body["riwayat_berat_badan"][0]["sumber"] == "body_check"
+
+
 def test_analytics_trends_period_preset_and_empty_user(analytics_client):
     client, _ = analytics_client
 

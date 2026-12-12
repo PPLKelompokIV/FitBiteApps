@@ -5,6 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.activity_log import ActivityLog
+from app.models.body_weight_log import BodyWeightLog
 from app.models.calorie_target import CalorieTarget
 from app.models.daily_evaluation import DailyEvaluation
 from app.models.food_log import FoodLog
@@ -87,6 +88,7 @@ def get_analytics_trends(
     start_date: date,
     end_date: date,
     period_label: str,
+    profile_user_id: Optional[str] = None,
 ) -> AnalyticsTrendsResponse:
     """Aggregate historical weight, calorie, and hydration trends for a user."""
     food_rows = (
@@ -141,6 +143,22 @@ def get_analytics_trends(
     )
     water_by_date = {row.tanggal: row for row in water_rows}
 
+    weight_rows = (
+        db.query(BodyWeightLog)
+        .filter(
+            BodyWeightLog.id_user == id_user,
+            BodyWeightLog.tanggal >= start_date,
+            BodyWeightLog.tanggal <= end_date,
+        )
+        .order_by(
+            BodyWeightLog.tanggal.asc(),
+            BodyWeightLog.created_at.asc(),
+            BodyWeightLog.id_body_weight_log.asc(),
+        )
+        .all()
+    )
+    weight_by_date = {row.tanggal: row for row in weight_rows}
+
     eval_rows = (
         db.query(DailyEvaluation)
         .filter(
@@ -152,9 +170,10 @@ def get_analytics_trends(
     )
     eval_by_date = {row.tanggal_evaluasi: row for row in eval_rows}
 
+    profile_id = profile_user_id or str(id_user)
     calorie_targets = (
         db.query(CalorieTarget)
-        .filter(CalorieTarget.id_user == str(id_user))
+        .filter(CalorieTarget.id_user == profile_id)
         .order_by(CalorieTarget.tanggal_dibuat.asc(), CalorieTarget.id_calorie_target.asc())
         .all()
     )
@@ -165,10 +184,40 @@ def get_analytics_trends(
             targets_by_date[target_date] = target
 
     sorted_target_dates = sorted(targets_by_date.keys())
+    earliest_weight_log = (
+        db.query(BodyWeightLog)
+        .filter(BodyWeightLog.id_user == id_user, BodyWeightLog.tanggal <= end_date)
+        .order_by(
+            BodyWeightLog.tanggal.asc(),
+            BodyWeightLog.created_at.asc(),
+            BodyWeightLog.id_body_weight_log.asc(),
+        )
+        .first()
+    )
+    latest_weight_log = (
+        db.query(BodyWeightLog)
+        .filter(BodyWeightLog.id_user == id_user, BodyWeightLog.tanggal <= end_date)
+        .order_by(
+            BodyWeightLog.tanggal.desc(),
+            BodyWeightLog.created_at.desc(),
+            BodyWeightLog.id_body_weight_log.desc(),
+        )
+        .first()
+    )
+    prior_weight_log = (
+        db.query(BodyWeightLog)
+        .filter(BodyWeightLog.id_user == id_user, BodyWeightLog.tanggal < start_date)
+        .order_by(
+            BodyWeightLog.tanggal.desc(),
+            BodyWeightLog.created_at.desc(),
+            BodyWeightLog.id_body_weight_log.desc(),
+        )
+        .first()
+    )
 
     health_profile = (
         db.query(HealthProfile)
-        .filter(HealthProfile.id_user == str(id_user))
+        .filter(HealthProfile.id_user == profile_id)
         .first()
     )
     profile_initial_weight = (
@@ -187,6 +236,7 @@ def get_analytics_trends(
 
     total_days = (end_date - start_date).days + 1
     active_target_idx = -1
+    active_weight_log = prior_weight_log
 
     for offset in range(total_days):
         current_date = start_date + timedelta(days=offset)
@@ -209,7 +259,18 @@ def get_analytics_trends(
         )
 
         recorded_weight: Optional[float] = None
-        if recorded_today_target is not None and recorded_today_target.berat_kg > 0:
+        weight_log = weight_by_date.get(current_date)
+        if weight_log is not None and weight_log.berat_kg > 0:
+            active_weight_log = weight_log
+            recorded_weight = round(float(weight_log.berat_kg), 1)
+            weight_history.append(
+                WeightPoint(
+                    tanggal=current_date,
+                    berat_badan_kg=recorded_weight,
+                    sumber="body_check",
+                )
+            )
+        elif recorded_today_target is not None and recorded_today_target.berat_kg > 0:
             recorded_weight = round(float(recorded_today_target.berat_kg), 1)
             weight_history.append(
                 WeightPoint(
@@ -269,9 +330,13 @@ def get_analytics_trends(
             target_kalori = DEFAULT_CALORIE_TARGET
 
         reference_weight = (
-            float(active_target_record.berat_kg)
-            if active_target_record is not None and active_target_record.berat_kg > 0
-            else profile_initial_weight
+            float(active_weight_log.berat_kg)
+            if active_weight_log is not None and active_weight_log.berat_kg > 0
+            else (
+                float(active_target_record.berat_kg)
+                if active_target_record is not None and active_target_record.berat_kg > 0
+                else profile_initial_weight
+            )
         )
         if reference_weight is not None and reference_weight > 0:
             target_air_dasar_ml = round(35.0 * reference_weight)
@@ -320,7 +385,9 @@ def get_analytics_trends(
         )
 
     latest_known_weight: Optional[float] = None
-    if sorted_target_dates:
+    if latest_weight_log is not None:
+        latest_known_weight = round(float(latest_weight_log.berat_kg), 1)
+    elif sorted_target_dates:
         latest_known_weight = round(float(targets_by_date[sorted_target_dates[-1]].berat_kg), 1)
     elif profile_initial_weight is not None:
         latest_known_weight = profile_initial_weight
@@ -328,6 +395,8 @@ def get_analytics_trends(
     earliest_known_weight = profile_initial_weight
     if earliest_known_weight is None and sorted_target_dates:
         earliest_known_weight = round(float(targets_by_date[sorted_target_dates[0]].berat_kg), 1)
+    elif earliest_known_weight is None and earliest_weight_log is not None:
+        earliest_known_weight = round(float(earliest_weight_log.berat_kg), 1)
 
     perubahan_periode = (
         round(weight_history[-1].berat_badan_kg - weight_history[0].berat_badan_kg, 1)

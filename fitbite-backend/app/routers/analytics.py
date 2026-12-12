@@ -44,6 +44,12 @@ def get_analytics_trends_endpoint(
         description="ID pengguna yang ingin diambil data tren historisnya",
         examples=[1],
     ),
+    profile_user_id: Optional[str] = Query(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description="ID pengguna profil autentikasi untuk menyertakan target dan berat awal",
+    ),
     period: Literal["7d", "14d", "30d"] = Query(
         default="14d",
         description="Preset rentang periode bila start_date tidak diisi (`7d`, `14d`, `30d`)",
@@ -86,6 +92,7 @@ def get_analytics_trends_endpoint(
     return get_analytics_trends(
         db=db,
         id_user=id_user,
+        profile_user_id=profile_user_id,
         start_date=resolved_start,
         end_date=resolved_end,
         period_label=period_label,
