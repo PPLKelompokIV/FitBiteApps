@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.database import Base, engine, get_db
 from app.models import journal
+from app.models.food_log import FoodLog
+from app.schemas.food_log import SLOT_NORMALIZATION_MAP
 from app.routers import (
     activity_logs,
     admin_foods,
@@ -67,7 +69,7 @@ ROUTER_API_KEY = os.getenv("ROUTER_API_KEY", "")
 ROUTER_BASE_URL = os.getenv(
     "ROUTER_BASE_URL",
     "https://generativelanguage.googleapis.com/v1beta/openai",
-)
+).rstrip("/")
 ROUTER_VISION_MODEL = os.getenv("ROUTER_VISION_MODEL", "gemini-2.5-flash")
 
 
