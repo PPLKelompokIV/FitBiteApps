@@ -1088,7 +1088,7 @@ function AddFoodPanel({
   const [selectedCatalog, setSelectedCatalog] =
     useState<CatalogFoodItem | null>(fallbackCatalogFoods[0]);
   const [portion, setPortion] = useState("1,5");
-  const [barcode, setBarcode] = useState("8992753211012");
+  const [barcode, setBarcode] = useState("8992696404441");
   const [externalBarcodeLookup, setExternalBarcodeLookup] = useState<{
     code: string;
     seq: number;

@@ -28,7 +28,9 @@ from selenium.webdriver.support.ui import WebDriverWait
 import david_test_assets as aset
 from david_e2e_helper import (
     DEFAULT_WAIT,
+    api_request,
     find_by_text,
+    food_logs,
     make_driver,
     open_page,
     safe_click,
@@ -200,6 +202,9 @@ def test_tc_pbi19_005_sesuaikan_porsi_dan_simpan_ke_jurnal(driver):
     )
 
     # Langkah 3: pilih slot Makan siang lalu simpan
+    tanggal = driver.find_element(By.CSS_SELECTOR, "input[type='date']").get_attribute("value")
+    id_awal = {row["id_food_log"] for row in food_logs(tanggal)}
+
     safe_click(
         driver,
         find_by_text(driver, "Makan siang", tag="button"),
@@ -210,8 +215,7 @@ def test_tc_pbi19_005_sesuaikan_porsi_dan_simpan_ke_jurnal(driver):
     safe_click(driver, checkbox)
     safe_click(driver, find_by_text(driver, "Simpan ke jurnal"))
 
-    # Verifikasi penyimpanan ke slot jurnal (key per tanggal, sama seperti halaman jurnal)
-    tanggal = driver.find_element(By.CSS_SELECTOR, "input[type='date']").get_attribute("value")
+    # Verifikasi penyimpanan ke localStorage, database food_log, dan halaman /jurnal-makanan
     key = f"fitbite_journal_slots_{tanggal}"
 
     WebDriverWait(driver, DEFAULT_WAIT).until(
@@ -231,6 +235,31 @@ def test_tc_pbi19_005_sesuaikan_porsi_dan_simpan_ke_jurnal(driver):
     assert item_sate["calories"] == "175", (
         f"Kalori item sate harus 175 kkal setelah porsi disesuaikan, aktual: {item_sate}"
     )
+
+    try:
+        WebDriverWait(driver, DEFAULT_WAIT).until(
+            lambda _d: any(
+                "sate" in row["nama_makanan"].lower()
+                and row["id_food_log"] not in id_awal
+                for row in food_logs(tanggal)
+            )
+        )
+        baris_baru = [row for row in food_logs(tanggal) if row["id_food_log"] not in id_awal]
+        baris_sate = next(row for row in baris_baru if "sate" in row["nama_makanan"].lower())
+        assert baris_sate["slot_makan"] == "Makan siang"
+        assert baris_sate["metode_input"] == "foto_ai"
+        assert float(baris_sate["kalori"]) == 175.0
+
+        # Setelah redirect ke /jurnal-makanan, item Sate ayam harus tetap tampil dari DB
+        WebDriverWait(driver, DEFAULT_WAIT).until(
+            lambda d: "/jurnal-makanan" in d.current_url
+            and "sate ayam" in d.page_source.lower()
+            and "175 kkal" in d.page_source.lower()
+        )
+    finally:
+        for row in food_logs(tanggal):
+            if row["id_food_log"] not in id_awal:
+                api_request("DELETE", f"/api/food-logs/{row['id_food_log']}")
 
 
 # ---------------------------------------------------------------------------

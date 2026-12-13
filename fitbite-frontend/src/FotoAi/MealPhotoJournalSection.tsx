@@ -275,8 +275,21 @@ export const MealPhotoJournalSection = (): ReactElement => {
     }
   };
 
+  const extractBasisGram = (portionText: string): number => {
+    const text = String(portionText || "").toLowerCase();
+    if (/\b\d+(?:[.,]\d+)?\s*(?:g|gr|gram|ml)\b/.test(text)) {
+      const gram = parseAngka(text);
+      if (gram > 0) return gram;
+    }
+    return 100;
+  };
+
   const handleSaveToJournal = async () => {
-    setSaved(true);
+    if (rows.length === 0 || isSaving) return;
+
+    setIsSaving(true);
+    setAnalysisError(null);
+    const numericUserId = getNumericUserId(getAuthUser());
 
     try {
       // 1. Simpan ke Backend FastAPI
@@ -298,6 +311,8 @@ export const MealPhotoJournalSection = (): ReactElement => {
       setSyncStatus("Gagal sinkron");
       console.warn("Gagal simpan ke backend /api/meals/log, fallback ke storage lokal:", err);
     }
+
+    setSaved(true);
 
     const newEntry = {
       name: selectedMealType,
@@ -656,7 +671,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
             </article>
 
             <p className="text-[11px] leading-relaxed text-[#728078]">
-              Integrasi aktif dengan 9Router Vision AI (ag/gemini-3.8-flash-high). Setiap komponen makanan dideteksi secara langsung dari citra piring.
+              Integrasi aktif dengan Gemini Vision AI (gemini-2.5-flash). Setiap komponen makanan dideteksi secara langsung dari citra piring.
             </p>
           </section>
 
@@ -886,12 +901,18 @@ export const MealPhotoJournalSection = (): ReactElement => {
               {/* Submit Button */}
               <button
                 type="button"
-                disabled={!checked || isAnalyzing}
+                disabled={!checked || isAnalyzing || isSaving || rows.length === 0}
                 onClick={handleSaveToJournal}
                 className="flex items-center justify-center gap-2 rounded-xl bg-[#167653] px-4 py-3 font-semibold text-xs text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Check className="h-4 w-4" />
-                <span>{saved ? "Tersimpan di jurnal! Mengalihkan..." : "Simpan ke jurnal"}</span>
+                <span>
+                  {isSaving
+                    ? "Menyimpan ke jurnal..."
+                    : saved
+                      ? "Tersimpan di jurnal! Mengalihkan..."
+                      : "Simpan ke jurnal"}
+                </span>
               </button>
             </article>
           </section>
