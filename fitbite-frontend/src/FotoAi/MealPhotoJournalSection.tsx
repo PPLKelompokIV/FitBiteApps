@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
-import { getAuthUserInitials } from "../utils/auth";
+import {
+  getAuthUser,
+  getAuthUserInitials,
+  getNumericUserId,
+} from "../utils/auth";
 import type { SyncStatus } from "../utils/syncStatus";
 import {
   ChevronRight,
@@ -110,6 +114,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
   const [selectedMealType, setSelectedMealType] = useState(initialMealType);
   const [checked, setChecked] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("Belum disinkronkan");
   const [rows, setRows] = useState<Meal[]>(initialMeals);
   
@@ -326,6 +331,8 @@ export const MealPhotoJournalSection = (): ReactElement => {
     } catch (err) {
       setSyncStatus("Gagal sinkron");
       console.warn("Gagal simpan ke backend /api/meals/log, fallback ke storage lokal:", err);
+    } finally {
+      setIsSaving(false);
     }
 
     setSaved(true);
