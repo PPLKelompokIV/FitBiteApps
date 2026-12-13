@@ -1172,7 +1172,7 @@ function AddFoodPanel({
     }
 
     axios
-      .get("http://127.0.0.1:8000/api/foods/search", {
+      .get("/api/foods/search", {
         params,
         signal: controller.signal,
         timeout: 5000,
@@ -2186,7 +2186,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     let active = true;
     axios
       .get(
-        `http://127.0.0.1:8000/api/menu-recommendations?id_user=${numericUserId}&tanggal=${selectedDate}&slot_makan=Makan%20siang`
+        `/api/menu-recommendations?id_user=${numericUserId}&tanggal=${selectedDate}&slot_makan=Makan%20siang`
       )
       .then((res) => {
         if (!active) return;
@@ -2254,7 +2254,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
 
     axios
       .get(
-        `http://127.0.0.1:8000/api/food-logs/${numericUserId}?tanggal=${selectedDate}`
+        `/api/food-logs/${numericUserId}?tanggal=${selectedDate}`
       )
       .then((res) => {
         if (!active) return;
@@ -2321,7 +2321,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     const gramMatch = item.detail.match(/(\d+(?:[.,]\d+)?)\s*(?:g|gr|gram)\b/i);
     const parsedGram = gramMatch ? Number(gramMatch[1].replace(",", ".")) : null;
     axios
-      .put(`http://127.0.0.1:8000/api/food-logs/${item.id_food_log}`, {
+      .put(`/api/food-logs/${item.id_food_log}`, {
         nama_makanan: item.name,
         kalori: Number(item.calories) || 0,
         protein_g: item.nutrients?.[0] ?? 0,
@@ -2345,7 +2345,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   const handleDeleteFromServer = (id_food_log?: number) => {
     if (!id_food_log) return;
     axios
-      .delete(`http://127.0.0.1:8000/api/food-logs/${id_food_log}`)
+      .delete(`/api/food-logs/${id_food_log}`)
       .then(() => {
         setSyncStatus("Data tersimpan");
         window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
@@ -2377,10 +2377,10 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         payload.method === "barcode" && Boolean(payload.barcode);
       const isQuickAddMethod = payload.method === "quick_add";
       const endpoint = isBarcodeMethod
-        ? "http://127.0.0.1:8000/api/foods/barcode/log"
+        ? "/api/foods/barcode/log"
         : isQuickAddMethod
-          ? "http://127.0.0.1:8000/api/food-logs/quick-add"
-          : "http://127.0.0.1:8000/api/food-logs";
+          ? "/api/food-logs/quick-add"
+          : "/api/food-logs";
       const requestBody = isBarcodeMethod
         ? {
             id_user: numericUserId,
@@ -2509,7 +2509,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     setSavingLoading(true);
     try {
       const response = await axios.post(
-        "http://127.0.0.1:8000/api/menu-recommendations/log",
+        "/api/menu-recommendations/log",
         {
           id_user: numericUserId,
           tanggal: selectedDate,

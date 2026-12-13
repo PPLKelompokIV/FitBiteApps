@@ -20,7 +20,7 @@ import type { SyncStatus } from "../utils/syncStatus";
 import { AdminSummaryCards, type AdminAccountStats } from "./AdminSummaryCards";
 import { getAuthToken } from "../utils/auth";
 
-const API_BASE = "http://127.0.0.1:8000";
+const API_BASE = "";
 const PAGE_LIMIT = 10;
 
 interface AdminUserRecord {

@@ -35,7 +35,7 @@ export interface HealthProfilePayload {
   persetujuan_personalisasi: boolean;
 }
 
-const API_BASE_URL = "http://localhost:8000";
+const API_BASE_URL = "";
 const PROFILE_CACHE_PREFIX = "fitbite_health_profile_";
 const WEIGHT_CACHE_PREFIX = "fitbite_berat_badan_kg_";
 const WATER_CACHE_PREFIX = "fitbite_target_cairan_ml_";

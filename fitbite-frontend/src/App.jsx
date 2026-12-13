@@ -15,6 +15,7 @@ import JurnalEvaluasi from './Jurnal & Evaluasi/JurnalEvaluasiPage';
 import ProgresPage from './Progress';
 import HealthProfileSetup from './Profil pengaturan awal/HealthProfileSetup';
 import { getAuthUser, isAuthenticated, isAdmin } from './utils/auth';
+import { ServerHostBadge } from './components/ServerHostBadge';
 
 const ACCESS_DENIED_KEY = 'fitbite_access_denied_msg';
 
@@ -92,6 +93,7 @@ function App() {
   return (
     <>
       <AccessDeniedToast />
+      <ServerHostBadge />
       <Routes>
         {/* Rute Publik: Autentikasi & Registrasi */}
         <Route path="/" element={<Masuk />} />

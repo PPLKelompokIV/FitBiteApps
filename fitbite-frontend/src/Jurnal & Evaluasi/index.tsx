@@ -202,7 +202,7 @@ export default function JurnalEvaluasiPage(): ReactElement {
     setIsLoading(true);
     setLoadError(null);
 
-    fetch(`http://127.0.0.1:8000/api/daily-logs/1?year=${year}&month=${month}`, {
+    fetch(`/api/daily-logs/1?year=${year}&month=${month}`, {
       signal: controller.signal,
     })
       .then(async (response) => {

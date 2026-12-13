@@ -152,7 +152,7 @@ export function BarcodeScannerPanel({
 
     try {
       const response = await axios.get(
-        `http://127.0.0.1:8000/api/foods/barcode/${encodeURIComponent(kode)}`
+        `/api/foods/barcode/${encodeURIComponent(kode)}`
       );
       const product: BarcodeLookupProduct | undefined = response.data?.data;
       if (!product) {

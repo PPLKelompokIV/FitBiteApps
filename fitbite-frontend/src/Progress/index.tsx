@@ -165,7 +165,7 @@ export default function ProgresPage() {
           period,
         });
         const response = await fetch(
-          `http://127.0.0.1:8000/api/analytics/trends?${params.toString()}`,
+          `/api/analytics/trends?${params.toString()}`,
           { signal: controller.signal },
         );
         if (!response.ok) throw new Error(`Server mengembalikan ${response.status}`);

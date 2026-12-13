@@ -21,7 +21,7 @@ import {
 } from "../utils/auth";
 import { MemberHeaderActions } from "../components/MemberHeaderActions";
 
-const API_BASE = "http://127.0.0.1:8000";
+const API_BASE = "";
 
 const EMPTY_LOG_BANNER_TEXT =
   "Data hari ini belum lengkap. Silakan catat konsumsi makanan dan aktivitas Anda untuk evaluasi akurat";

@@ -247,7 +247,7 @@ export const DashboardHariIni = () => {
     const loadActivityRecommendation = async () => {
       try {
         const response = await fetch(
-          `http://localhost:8000/api/activities/recommendations?skor_energi=${energyScore}`,
+          `/api/activities/recommendations?skor_energi=${energyScore}`,
           { signal: controller.signal },
         );
         const body = await response.json();
@@ -347,10 +347,10 @@ export const DashboardHariIni = () => {
 
       const [res, waterRes] = await Promise.all([
         fetch(
-          `http://localhost:8000/api/dashboard/today?${params.toString()}`,
+          `/api/dashboard/today?${params.toString()}`,
         ),
         fetch(
-          `http://localhost:8000/api/water-logs/${numericUserId}?tanggal=${todayIso}`,
+          `/api/water-logs/${numericUserId}?tanggal=${todayIso}`,
         ).catch(() => null),
       ]);
 
@@ -557,7 +557,7 @@ export const DashboardHariIni = () => {
     }
 
     try {
-      await fetch("http://localhost:8000/api/water-logs", {
+      await fetch("/api/water-logs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -656,7 +656,7 @@ export const DashboardHariIni = () => {
       Camilan: "Camilan",
     };
     try {
-      await fetch("http://localhost:8000/api/food-logs", {
+      await fetch("/api/food-logs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

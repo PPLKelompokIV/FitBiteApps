@@ -26,7 +26,7 @@ export type BackendCalorieTarget = {
   sasaran_kalori_kcal_per_hari: number;
 };
 
-const API_BASE_URL = "http://localhost:8000";
+const API_BASE_URL = "";
 const pendingCalorieTargetRequests = new Map<
   string,
   Promise<BackendCalorieTarget>

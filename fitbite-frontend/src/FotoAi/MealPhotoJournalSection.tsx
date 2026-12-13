@@ -221,7 +221,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
     formData.append("file", file);
 
     try {
-      const response = await axios.post("http://localhost:8000/api/ai/food-snap", formData, {
+      const response = await axios.post("/api/ai/food-snap", formData, {
         headers: { "Content-Type": "multipart/form-data" },
         timeout: 45000,
       });
@@ -308,7 +308,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
 
     try {
       // 1. Simpan ke Backend FastAPI (tabel food_logs per user & tanggal)
-      await axios.post("http://127.0.0.1:8000/api/meals/log", {
+      await axios.post("/api/meals/log", {
         id_user: numericUserId,
         date: entryDate,
         meal_slot: selectedMealType,

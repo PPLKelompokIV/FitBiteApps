@@ -35,7 +35,7 @@ export const Masuk = () => {
 
     try {
       const response = await axios.post(
-        "http://localhost:8000/api/auth/login",
+        "/api/auth/login",
         {
           email: email.trim(),
           password,

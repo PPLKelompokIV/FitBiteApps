@@ -5,12 +5,14 @@ import datetime
 import json
 import os
 import re
+import socket
 from typing import Literal
 import uuid
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 import requests
 from sqlalchemy.orm import Session
@@ -87,7 +89,13 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="FitBite API", lifespan=lifespan)
 
-# Izinkan komunikasi dari frontend Vite (5173/5174) & Node.js (5000)
+extra_cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+# Izinkan komunikasi dari frontend Vite (5173/5174), Node.js (5000), & origin deployment
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -96,6 +104,7 @@ app.add_middleware(
         "http://localhost:5174",
         "http://127.0.0.1:5174",
         "http://localhost:5000",
+        *extra_cors_origins,
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -130,6 +139,25 @@ app.include_router(activity_logs.activities_router)
 @app.get("/", tags=["Service"])
 def read_root():
     return {"message": "Service Python FastAPI FitBite Berjalan!"}
+
+
+@app.get("/api/server-info", tags=["Service"])
+def get_server_info():
+    """Menampilkan identitas server (hostname & IP privat) untuk verifikasi Load Balancer."""
+    hostname = socket.gethostname()
+    try:
+        private_ip = socket.gethostbyname(hostname)
+    except OSError:
+        private_ip = "unknown"
+    server_label = os.getenv("SERVER_LABEL", "").strip() or hostname
+    return JSONResponse(
+        content={
+            "server_label": server_label,
+            "hostname": hostname,
+            "private_ip": private_ip,
+        },
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
 
 
 class BMRRequest(BaseModel):

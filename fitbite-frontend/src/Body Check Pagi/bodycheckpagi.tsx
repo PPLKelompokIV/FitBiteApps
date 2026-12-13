@@ -46,7 +46,7 @@ export const BodyCheckPagi = (): ReactElement => {
     let active = true;
     const controller = new AbortController();
     void fetch(
-      `http://localhost:8000/api/body-check/${getNumericUserId()}?tanggal=${selectedDate}`,
+      `/api/body-check/${getNumericUserId()}?tanggal=${selectedDate}`,
       { signal: controller.signal },
     )
       .then(async (response) => {
@@ -137,7 +137,7 @@ export const BodyCheckPagi = (): ReactElement => {
       return;
     }
     try {
-      const response = await fetch("http://localhost:8000/api/body-check", {
+      const response = await fetch("/api/body-check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -193,9 +193,9 @@ export const ActivityAndHydrationSection = (): ReactElement => {
   const location = useLocation();
   const authUser = getAuthUser();
   const numericUserId = getNumericUserId(authUser);
-  const API_BASE = "http://127.0.0.1:8000/api/water-logs";
-  const ACTIVITY_API_BASE = "http://127.0.0.1:8000/api/activity-logs";
-  const ACTIVITY_CREATE_API_URL = "http://127.0.0.1:8000/api/activities/log";
+  const API_BASE = "/api/water-logs";
+  const ACTIVITY_API_BASE = "/api/activity-logs";
+  const ACTIVITY_CREATE_API_URL = "/api/activities/log";
   // Batas wajar satu kali minum (BVA TC-PBI08-005) untuk mencegah salah ketik.
   const MAX_SEKALI_MINUM_ML = 2000;
 

@@ -433,7 +433,7 @@ export const ProfileAndReminderSettingsSection = () => {
   useEffect(() => {
     const fetchSavedReminders = async () => {
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/reminders/${numericUserId}`);
+        const response = await fetch(`/api/reminders/${numericUserId}`);
         if (!response.ok) {
           throw new Error(`Gagal memuat pengingat (${response.status}).`);
         }
@@ -527,7 +527,7 @@ export const ProfileAndReminderSettingsSection = () => {
 
           try {
             const response = await fetch(
-              "http://127.0.0.1:8000/api/notifications/trigger",
+              "/api/notifications/trigger",
               {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -709,7 +709,7 @@ export const ProfileAndReminderSettingsSection = () => {
         status_aktif: enabledReminders[index],
       }));
 
-      const response = await fetch("http://127.0.0.1:8000/api/reminders/save", {
+      const response = await fetch("/api/reminders/save", {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
@@ -824,7 +824,7 @@ export const ProfileAndReminderSettingsSection = () => {
       await subscribeBrowserPush(activeUserId, authUser?.email);
       const targetUserId = encodeURIComponent(String(activeUserId ?? 1));
       const res = await fetch(
-        `http://127.0.0.1:8000/api/push/test/${targetUserId}`,
+        `/api/push/test/${targetUserId}`,
         { method: "POST" }
       );
 
