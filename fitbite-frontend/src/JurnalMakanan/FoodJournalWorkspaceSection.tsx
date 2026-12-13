@@ -2245,6 +2245,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   }, [numericUserId, selectedDate, mealsList]);
 
   useEffect(() => {
+    let active = true;
     setSyncStatus("Memuat data");
     localStorage.setItem("fitbite_journal_active_date", selectedDate);
     const initialForDate = loadMealsForDate(selectedDate);
