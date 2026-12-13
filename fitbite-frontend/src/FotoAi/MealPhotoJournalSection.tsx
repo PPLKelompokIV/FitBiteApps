@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
-import { getAuthUserInitials } from "../utils/auth";
+import {
+  getAuthUser,
+  getAuthUserInitials,
+  getNumericUserId,
+} from "../utils/auth";
 import type { SyncStatus } from "../utils/syncStatus";
 import {
   ChevronRight,
@@ -99,6 +103,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
   const [selectedMealType, setSelectedMealType] = useState("Makan siang");
   const [checked, setChecked] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("Belum disinkronkan");
   const [rows, setRows] = useState<Meal[]>(initialMeals);
   
@@ -292,24 +297,33 @@ export const MealPhotoJournalSection = (): ReactElement => {
     const numericUserId = getNumericUserId(getAuthUser());
 
     try {
-      // 1. Simpan ke Backend FastAPI
-      await axios.post("http://localhost:8000/api/meals/log", {
-        date: entryDate,
-        meal_slot: selectedMealType,
-        time: `${entryTime} WIB`,
-        method: "foto_ai",
-        items: rows.map((r) => ({
-          name: r.name,
-          detail: r.detail,
-          portion: r.portion,
-          calories: r.calories,
-          nutrients: r.nutrients,
-        })),
-      });
+      // 1. Simpan langsung ke PostgreSQL food_log agar tampil di Jurnal Makanan
+      await Promise.all(
+        rows.map((r) =>
+          axios.post("http://127.0.0.1:8000/api/food-logs", {
+            id_user: numericUserId,
+            id_catalog: null,
+            tanggal: entryDate,
+            slot_makan: selectedMealType,
+            metode_input: "foto_ai",
+            nama_makanan: r.name.trim() || "Menu Foto AI",
+            jumlah_porsi: 1,
+            basis_gram: extractBasisGram(r.portion),
+            kalori_per_100g: Math.max(0, parseAngka(r.calories)),
+            protein_per_100g: Math.max(0, parseAngka(r.nutrients[0])),
+            karbo_per_100g: Math.max(0, parseAngka(r.nutrients[1])),
+            lemak_per_100g: Math.max(0, parseAngka(r.nutrients[2])),
+          })
+        )
+      );
       setSyncStatus("Data tersimpan");
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
     } catch (err) {
       setSyncStatus("Gagal sinkron");
-      console.warn("Gagal simpan ke backend /api/meals/log, fallback ke storage lokal:", err);
+      console.warn("Gagal simpan ke backend /api/food-logs, fallback ke storage lokal:", err);
+      setAnalysisError("Gagal menyimpan ke server. Data disimpan sementara secara lokal.");
+    } finally {
+      setIsSaving(false);
     }
 
     setSaved(true);
