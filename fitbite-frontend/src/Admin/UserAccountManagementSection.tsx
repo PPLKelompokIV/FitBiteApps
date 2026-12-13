@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { AdminPageHeader } from "./AdminPageHeader";
+import type { SyncStatus } from "../utils/syncStatus";
 import { AdminSummaryCards, type AdminAccountStats } from "./AdminSummaryCards";
 import { getAuthToken } from "../utils/auth";
 
@@ -124,6 +125,7 @@ export const UserAccountManagementSection: React.FC = () => {
   });
 
   const [isLoading, setIsLoading] = useState(true);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("Memuat data");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Modal Ringkasan Status Akun (FIT-65)
@@ -156,6 +158,7 @@ export const UserAccountManagementSection: React.FC = () => {
       const token = getAuthToken();
       if (!token) {
         setErrorMessage("Sesi administrator tidak ditemukan. Silakan masuk kembali.");
+        setSyncStatus("Belum disinkronkan");
         setIsLoading(false);
         return;
       }
@@ -201,6 +204,7 @@ export const UserAccountManagementSection: React.FC = () => {
           active: typed.summary.active_users,
           inactive: typed.summary.inactive_users,
         });
+        setSyncStatus("Data tersinkron");
 
         setSelectedUser((prev) => {
           if (typed.data.length === 0) return null;
@@ -211,6 +215,7 @@ export const UserAccountManagementSection: React.FC = () => {
           return typed.data[0];
         });
       } catch (err) {
+        setSyncStatus("Gagal sinkron");
         setErrorMessage(
           err instanceof Error ? err.message : "Terjadi kesalahan saat memuat akun."
         );
@@ -264,14 +269,15 @@ export const UserAccountManagementSection: React.FC = () => {
           },
         }
       );
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.data) {
-          setModalUser(json.data as AdminUserRecord);
-        }
+      if (!res.ok) {
+        throw new Error("Gagal memuat detail akun dari server.");
+      }
+      const json = await res.json();
+      if (json?.data) {
+        setModalUser(json.data as AdminUserRecord);
       }
     } catch {
-      // Tetap gunakan data baris terpilih jika detail gagal dimuat ulang
+      setSyncStatus("Gagal sinkron");
     } finally {
       setIsModalLoading(false);
     }
@@ -322,7 +328,9 @@ export const UserAccountManagementSection: React.FC = () => {
       setConfirmTarget(null);
       showToast("success", json.message || "Status akun berhasil diperbarui.");
       await fetchUsers(query, statusFilter, page);
+      setSyncStatus("Data tersimpan");
     } catch (err) {
+      setSyncStatus("Gagal sinkron");
       showToast(
         "error",
         err instanceof Error ? err.message : "Terjadi kesalahan saat memperbarui status."
@@ -402,7 +410,7 @@ export const UserAccountManagementSection: React.FC = () => {
       )}
 
       <main className="flex-1 min-w-0 h-screen overflow-y-auto flex flex-col bg-[#f6f7f2] text-[#1d2926]">
-        <AdminPageHeader currentPage="Akun pengguna" />
+        <AdminPageHeader currentPage="Akun pengguna" syncStatus={syncStatus} />
 
         <div className="flex flex-col gap-5 p-8">
           {/* Hero */}

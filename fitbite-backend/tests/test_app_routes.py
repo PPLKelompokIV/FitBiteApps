@@ -29,6 +29,7 @@ def test_feature_routes_and_swagger_tags_are_registered():
     assert "/api/evaluations/scheduler/status" in paths
     assert "/api/evaluations/scheduler/simulate-20-00" in paths
     assert "/api/dashboard/today" in paths
+    assert "/api/analytics/trends" in paths
 
     tags = {
         tag

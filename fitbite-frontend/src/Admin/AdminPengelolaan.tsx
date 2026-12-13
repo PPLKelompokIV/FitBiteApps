@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AdministratorNavigationSection } from './AdministratorNavigationSection';
 import { AdminPageHeader } from './AdminPageHeader';
 import { AdminSummaryCards } from './AdminSummaryCards';
+import type { SyncStatus } from '../utils/syncStatus';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -182,6 +183,7 @@ const AdminPengelolaan: React.FC = () => {
     return SEED_FOODS;
   });
   const [loading, setLoading] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('Memuat data');
   const [search, setSearch] = useState('');
   const [filterKategori, setFilterKategori] = useState('semua');
   const [filterStatus, setFilterStatus] = useState('Aktif');
@@ -212,22 +214,25 @@ const AdminPengelolaan: React.FC = () => {
       const timer = setTimeout(() => controller.abort(), 2000);
       const response = await fetch(API_URL, { signal: controller.signal });
       clearTimeout(timer);
-      if (response.ok) {
-        const result = await response.json();
-        if (Array.isArray(result.data) && result.data.length > 0) {
-          const list = result.data as Food[];
-          setFoods([...list]);
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-          } catch {}
-          if (!currentItem && list.length > 0) {
-            setCurrentItem(list[0]);
-            setFormData(toForm(list[0]));
-          }
+      if (!response.ok) throw new Error(`Server mengembalikan ${response.status}`);
+      const result = await response.json();
+      if (!Array.isArray(result.data)) throw new Error('Format data katalog tidak valid.');
+      if (result.data.length > 0) {
+        const list = result.data as Food[];
+        setFoods([...list]);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        } catch {}
+        if (!currentItem) {
+          setCurrentItem(list[0]);
+          setFormData(toForm(list[0]));
         }
       }
+      setSyncStatus((current) =>
+        current === 'Data tersimpan' ? current : 'Data tersinkron'
+      );
     } catch {
-      // Data lokal sudah tampil secara instan dari SEED_FOODS
+      setSyncStatus('Gagal sinkron');
     } finally {
       setLoading(false);
     }
@@ -325,6 +330,7 @@ const AdminPengelolaan: React.FC = () => {
         title: 'Berhasil Disimpan!',
         message: successMsg,
       });
+      setSyncStatus('Data tersimpan');
 
       // ── 2. BACKGROUND SYNC (Non-blocking): Sinkronisasi dengan server di latar belakang ──
       (async () => {
@@ -338,6 +344,7 @@ const AdminPengelolaan: React.FC = () => {
             signal: controller.signal,
           });
           clearTimeout(timeout);
+          if (!response.ok) throw new Error(`Server mengembalikan ${response.status}`);
           if (response.ok) {
             const result = await response.json();
             if (result.data?.id) {
@@ -350,7 +357,10 @@ const AdminPengelolaan: React.FC = () => {
               setCurrentItem(prev => (prev?.id === tempId ? serverItem : prev));
             }
           }
-        } catch {}
+          setSyncStatus('Data tersimpan');
+        } catch {
+          setSyncStatus('Gagal sinkron');
+        }
       })();
     } else if (currentItem) {
       const targetId = currentItem.id;
@@ -373,6 +383,7 @@ const AdminPengelolaan: React.FC = () => {
         title: 'Perubahan Berhasil Disimpan!',
         message: successMsg,
       });
+      setSyncStatus('Data tersimpan');
 
       // ── 2. BACKGROUND SYNC (Non-blocking): Sinkronisasi PUT ke server di latar belakang ──
       (async () => {
@@ -386,6 +397,7 @@ const AdminPengelolaan: React.FC = () => {
             signal: controller.signal,
           });
           clearTimeout(timeout);
+          if (!response.ok) throw new Error(`Server mengembalikan ${response.status}`);
           if (response.ok) {
             const result = await response.json();
             if (result.data) {
@@ -398,7 +410,10 @@ const AdminPengelolaan: React.FC = () => {
               setCurrentItem(prev => (String(prev?.id) === String(targetId) ? serverItem : prev));
             }
           }
-        } catch {}
+          setSyncStatus('Data tersimpan');
+        } catch {
+          setSyncStatus('Gagal sinkron');
+        }
       })();
     }
   };
@@ -429,20 +444,25 @@ const AdminPengelolaan: React.FC = () => {
       title: next ? 'Makanan Diaktifkan' : 'Makanan Dinonaktifkan',
       message: `Status "${target.nama}" berhasil diubah menjadi ${next ? 'Aktif' : 'Nonaktif'}.`,
     });
+    setSyncStatus('Data tersimpan');
 
     // ── 2. BACKGROUND SYNC (Non-blocking): Update ke server di latar belakang ──
     (async () => {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 2500);
-        await fetch(`${API_URL}/${id}`, {
+        const response = await fetch(`${API_URL}/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ aktif: next }),
           signal: controller.signal,
         });
+        if (!response.ok) throw new Error(`Server mengembalikan ${response.status}`);
         clearTimeout(timeout);
-      } catch {}
+        setSyncStatus('Data tersimpan');
+      } catch {
+        setSyncStatus('Gagal sinkron');
+      }
     })();
   };
 
@@ -548,7 +568,7 @@ const AdminPengelolaan: React.FC = () => {
         <AdministratorNavigationSection />
 
         <main className="flex-1 min-w-0 h-screen overflow-y-auto flex flex-col">
-          <AdminPageHeader currentPage="Katalog makanan" />
+          <AdminPageHeader currentPage="Katalog makanan" syncStatus={syncStatus} />
 
           <div className="flex flex-col gap-5 p-8">
             {/* Hero */}

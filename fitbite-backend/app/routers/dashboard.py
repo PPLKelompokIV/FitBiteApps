@@ -14,10 +14,12 @@ from app.models.health_profile import HealthProfile
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard (PBI-10)"])
 
 
-def _hitung_bonus_air_olahraga(total_kalori_terbakar: float, total_durasi_menit: int) -> int:
-    if total_durasi_menit >= 30 and total_kalori_terbakar >= 150:
-        return 400
-    return 0
+def _hitung_bonus_air_olahraga(activity_logs: list[ActivityLog]) -> int:
+    has_intense = any(
+        float(log.met or 0) >= 6.0 and int(log.durasi_menit or 0) >= 30
+        for log in activity_logs
+    )
+    return 400 if has_intense else 0
 
 
 @router.get("/today")
@@ -87,10 +89,6 @@ def get_dashboard_today(
         .first()
     )
 
-    air_masuk = int(water_agg.air_masuk or 0)
-    bonus_air = _hitung_bonus_air_olahraga(kalori_terbakar, durasi_menit)
-    target_air_total = target_air_dasar + bonus_air
-
     food_logs = (
         db.query(FoodLog)
         .filter(FoodLog.id_user == id_user, FoodLog.tanggal == target_date)
@@ -103,6 +101,10 @@ def get_dashboard_today(
         .order_by(ActivityLog.waktu_mulai.asc(), ActivityLog.id_activity_log.asc())
         .all()
     )
+
+    air_masuk = int(water_agg.air_masuk or 0)
+    bonus_air = _hitung_bonus_air_olahraga(activity_logs)
+    target_air_total = target_air_dasar + bonus_air
 
     # Sisa Kalori = Target + Terbakar - Masuk
     # Sisa Air = max(0, Target Air - Air Masuk)
