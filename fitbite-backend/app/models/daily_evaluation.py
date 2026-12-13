@@ -10,7 +10,7 @@ def now_wib():
 
 
 class DailyEvaluation(Base):
-    __tablename__ = "daily_evaluation"
+    __tablename__ = "daily_evaluations"
 
     id_evaluation = Column(Integer, primary_key=True, index=True, autoincrement=True)
     id_user = Column(Integer, nullable=False, index=True, default=1)

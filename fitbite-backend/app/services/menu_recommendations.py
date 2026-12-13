@@ -150,13 +150,13 @@ def resolve_user_tdee_dinamis(
         if row and float(row[0]) > 0:
             return float(row[0]), "morning_checkin"
     except Exception:
-        pass
+        db.rollback()
 
     # 2. Cek CalorieTarget milik id_user
     try:
         record = (
             db.query(CalorieTarget)
-            .filter(CalorieTarget.id_user == id_user)
+            .filter(CalorieTarget.id_user == str(id_user))
             .order_by(CalorieTarget.tanggal_dibuat.desc(), CalorieTarget.id_calorie_target.desc())
             .first()
         )
@@ -165,7 +165,7 @@ def resolve_user_tdee_dinamis(
             if val > 0:
                 return val, "calorie_target"
     except Exception:
-        pass
+        db.rollback()
 
     return DEFAULT_TDEE_DINAMIS, "default"
 
@@ -202,7 +202,7 @@ def collect_daily_slot_usage(
             usage[slot_key]["karbohidrat_g"] += max(0.0, float(item.karbo_g or 0.0))
             usage[slot_key]["lemak_g"] += max(0.0, float(item.lemak_g or 0.0))
     except Exception:
-        pass
+        db.rollback()
 
     return usage
 

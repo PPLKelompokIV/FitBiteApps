@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
-import { getAuthUserInitials } from "../utils/auth";
+import {
+  getAuthUser,
+  getAuthUserInitials,
+  getNumericUserId,
+} from "../utils/auth";
 import {
   ChevronRight,
   Bell,
@@ -94,8 +98,19 @@ const mealTypes = ["Sarapan", "Makan siang", "Makan malam", "Camilan"];
 
 export const MealPhotoJournalSection = (): ReactElement => {
   const navigate = useNavigate();
-  const userInitials = getAuthUserInitials();
-  const [selectedMealType, setSelectedMealType] = useState("Makan siang");
+  const location = useLocation();
+  const navState = location.state as {
+    selectedDate?: string;
+    selectedMealType?: string;
+  } | null;
+  const authUser = getAuthUser();
+  const numericUserId = getNumericUserId(authUser);
+  const userInitials = getAuthUserInitials(authUser);
+  const initialMealType =
+    navState?.selectedMealType && mealTypes.includes(navState.selectedMealType)
+      ? navState.selectedMealType
+      : "Makan siang";
+  const [selectedMealType, setSelectedMealType] = useState(initialMealType);
   const [checked, setChecked] = useState(false);
   const [saved, setSaved] = useState(false);
   const [rows, setRows] = useState<Meal[]>(initialMeals);
@@ -103,8 +118,12 @@ export const MealPhotoJournalSection = (): ReactElement => {
   // Tanggal & waktu default otomatis mengikuti hari dan jam saat ini (zona waktu lokal)
   const now = new Date();
   const todayDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const initialDate =
+    navState?.selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(navState.selectedDate)
+      ? navState.selectedDate
+      : todayDateStr;
   const currentTimeStr = now.toTimeString().slice(0, 5);
-  const [entryDate, setEntryDate] = useState(todayDateStr);
+  const [entryDate, setEntryDate] = useState(initialDate);
   const [entryTime, setEntryTime] = useState(currentTimeStr);
 
   const [photoPreview, setPhotoPreview] = useState<string>(
@@ -274,8 +293,9 @@ export const MealPhotoJournalSection = (): ReactElement => {
     setSaved(true);
 
     try {
-      // 1. Simpan ke Backend FastAPI
-      await axios.post("http://localhost:8000/api/meals/log", {
+      // 1. Simpan ke Backend FastAPI (tabel food_logs per user & tanggal)
+      await axios.post("http://127.0.0.1:8000/api/meals/log", {
+        id_user: numericUserId,
         date: entryDate,
         meal_slot: selectedMealType,
         time: `${entryTime} WIB`,
@@ -288,6 +308,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
           nutrients: r.nutrients,
         })),
       });
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
     } catch (err) {
       console.warn("Gagal simpan ke backend /api/meals/log, fallback ke storage lokal:", err);
     }
@@ -320,7 +341,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
     }
 
     setTimeout(() => {
-      navigate("/jurnal-makanan");
+      navigate("/jurnal-makanan", { state: { selectedDate: entryDate } });
     }, 600);
   };
 

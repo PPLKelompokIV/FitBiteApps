@@ -2,7 +2,7 @@ from sqlalchemy import Column, Integer, String, Boolean
 from app.database import Base
 
 class Notification(Base):
-    __tablename__ = "notification"
+    __tablename__ = "notifications"
 
     id_notification = Column(Integer, primary_key=True, index=True, autoincrement=True)
     id_user = Column(Integer, nullable=False, index=True, default=1)

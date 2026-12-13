@@ -10,6 +10,8 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.models.calorie_target import CalorieTarget
 from app.models.food_log import FoodLog
+from app.routers.evaluations import router as evaluations_router
+from app.routers.food_logs import router as food_logs_router
 from app.routers.menu_recommendations import router as menu_recommendations_router
 from app.services.food_catalog_schema import ensure_food_catalog_schema
 from app.services.menu_recommendations import alokasiKaloriSlot
@@ -35,6 +37,8 @@ def api():
 
     test_app = FastAPI()
     test_app.include_router(menu_recommendations_router)
+    test_app.include_router(food_logs_router)
+    test_app.include_router(evaluations_router)
     test_app.dependency_overrides[get_db] = override_get_db
     test_app.state.session_factory = session_factory
     test_app.state.engine = engine
@@ -387,3 +391,41 @@ def test_post_log_recommendation_rejects_unknown_catalog_invalid_slot_or_portion
         },
     )
     assert res_bad_portion.status_code == 422
+
+
+def test_recommendation_log_syncs_with_food_logs_and_evaluations_for_hashed_user_id(api):
+    hashed_user_id = 482910345
+    target_date = "2026-12-05"
+
+    res_log = api.post(
+        "/api/menu-recommendations/log",
+        json={
+            "id_user": hashed_user_id,
+            "tanggal": target_date,
+            "slot_makan": "Makan siang",
+            "id_catalog": "a0000002-0000-0000-0000-000000000008",
+        },
+    )
+    assert res_log.status_code == 201
+    logged_data = res_log.json()["data"]
+    assert logged_data["id_user"] == hashed_user_id
+
+    res_food_logs = api.get(
+        f"/api/food-logs/{hashed_user_id}",
+        params={"tanggal": target_date},
+    )
+    assert res_food_logs.status_code == 200
+    items = res_food_logs.json()["data"]
+    assert len(items) == 1
+    assert items[0]["nama_makanan"] == "Ikan Nila Bakar"
+    assert items[0]["kalori"] == 128.0
+    assert items[0]["metode_input"] == "rekomendasi"
+
+    res_eval = api.post(
+        "/api/evaluations/manual-trigger",
+        json={"id_user": hashed_user_id, "tanggal": target_date},
+    )
+    assert res_eval.status_code == 200
+    detail = res_eval.json()["data"]["detail"]
+    assert detail["jumlah_log_makan"] == 1
+    assert detail["aktual_energi"] == 128.0
