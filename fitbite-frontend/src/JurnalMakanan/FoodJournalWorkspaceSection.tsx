@@ -1081,6 +1081,7 @@ function AddFoodPanel({
     carbPer100g: number;
     fatPer100g: number;
     customDetail?: string;
+    onSuccessTotal?: (totalCal: number) => void;
   }) => Promise<boolean>;
   onLogRecommendation: (
     slotName: string,
@@ -1124,6 +1125,11 @@ function AddFoodPanel({
   const [qaFat, setQaFat] = useState("");
   const [qaError, setQaError] = useState("");
   const [qaSuccess, setQaSuccess] = useState("");
+
+  useEffect(() => {
+    setQaSuccess("");
+    setQaError("");
+  }, [selectedDate]);
 
   const handleSelectMealSlot = (slot: string) => {
     setActiveMeal(slot);
@@ -1339,22 +1345,33 @@ function AddFoodPanel({
       l = parsedL;
     }
 
+    const portionText = qaPortion.trim();
+    const gramMatch = portionText.match(/(\d+(?:[.,]\d+)?)\s*(?:g|gr|gram)\b/i);
+    const parsedGram = gramMatch ? parseFloat(gramMatch[1].replace(",", ".")) : NaN;
+    const effectiveBaseGram =
+      Number.isFinite(parsedGram) && parsedGram > 0 ? parsedGram : 100;
+
+    let serverUpdatedTotal: number | null = null;
     const ok = await onSubmitFoodLog({
       slotName: targetMealType,
       method: "quick_add",
       name: trimmedName,
       portionMultiplier: 1,
-      baseGram: 100,
+      baseGram: effectiveBaseGram,
       calPer100g: parsedCal,
       protPer100g: p,
       carbPer100g: k,
       fatPer100g: l,
-      customDetail: qaPortion.trim() || "Quick Add",
+      customDetail: portionText || "Quick Add",
+      onSuccessTotal: (total) => {
+        serverUpdatedTotal = total;
+      },
     });
 
     if (ok) {
       const addedCal = Math.round(parsedCal);
-      const nextTotal = Math.round((todayTotalCalories ?? 0) + addedCal);
+      const nextTotal =
+        serverUpdatedTotal ?? Math.round((todayTotalCalories ?? 0) + addedCal);
       const successMsg = `${trimmedName} (+${addedCal} kkal) berhasil disimpan ke ${targetMealType}. Today's Total: ${nextTotal.toLocaleString("id-ID")} kkal.`;
       setQaSuccess(successMsg);
       setQaName("");
@@ -2338,6 +2355,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     carbPer100g: number;
     fatPer100g: number;
     customDetail?: string;
+    onSuccessTotal?: (totalCal: number) => void;
   }): Promise<boolean> => {
     setSavingLoading(true);
     try {
@@ -2443,6 +2461,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         apiTdeeDinamis,
         response.data?.ringkasan_harian
       );
+      payload.onSuccessTotal?.(updatedTotalCal);
       flashTodayTotalDelta(Number(newMealItem.calories), newMealItem.name);
       window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
 
@@ -2637,7 +2656,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         </div>
       </header>
 
-      <div className="flex w-full flex-col gap-6 px-9 pb-7 pt-[30px]">
+      <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-9 pb-7 pt-[30px]">
         <section className="flex w-full items-center justify-between gap-6">
           <div className="flex min-w-0 flex-1 flex-col gap-[5px]">
             <h1
@@ -2825,8 +2844,8 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           </div>
         </section>
 
-        <section className="flex w-full items-start gap-6">
-          <div className="flex w-[520px] flex-col gap-4">
+        <section className="flex w-full flex-col lg:flex-row items-start gap-6">
+          <div className="flex w-full lg:w-[400px] xl:w-[500px] shrink-0 flex-col gap-4">
             {mealsList.map((meal) => (
               <MealCard
                 key={meal.name}
@@ -2847,7 +2866,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
               makro.
             </p>
           </div>
-          <div className="min-w-0 flex-1">
+          <div className="w-full min-w-0 flex-1">
             <AddFoodPanel
               onSubmitFoodLog={handleSubmitFoodLog}
               onLogRecommendation={handleLogRecommendedMenu}
