@@ -1,8 +1,26 @@
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { getAuthUserName } from "../utils/auth";
+import { loadHealthProfile } from "../utils/healthProfile";
+import type { SyncStatus } from "../utils/syncStatus";
 import vector from "./vector.svg";
 
 export const HeaderSection = (): ReactElement => {
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("Memuat data");
+
+  useEffect(() => {
+    let active = true;
+    loadHealthProfile()
+      .then(() => {
+        if (active) setSyncStatus("Data tersinkron");
+      })
+      .catch(() => {
+        if (active) setSyncStatus("Gagal sinkron");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <header className="flex h-[86px] items-center justify-between px-[52px] py-0 relative self-stretch w-full bg-white border-b [border-bottom-style:solid] border-[#e1e7df]">
       <a
@@ -30,7 +48,7 @@ export const HeaderSection = (): ReactElement => {
       >
         <span className="inline-flex items-start px-2.5 py-1 relative flex-[0_0_auto] bg-[#f0f3ec] rounded-[100px] overflow-hidden">
           <span className="w-fit mt-[-1.00px] text-[#728078] text-[11px] leading-[16.5px] whitespace-nowrap relative [font-family:'Inter-SemiBold',Helvetica] font-semibold tracking-[0]">
-            Data contoh • 5 Okt 2026
+            {syncStatus}
           </span>
         </span>
         <span className="relative w-fit [font-family:'Inter-Regular',Helvetica] font-normal text-[#728078] text-xs tracking-[0] leading-[18px] whitespace-nowrap">

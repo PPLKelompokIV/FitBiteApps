@@ -3,7 +3,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  Bell,
   Calendar,
   CalendarCheck,
   CheckCircle2,
@@ -18,10 +17,9 @@ import {
 } from "lucide-react";
 import {
   getAuthUser,
-  getAuthUserInitials,
-  getAuthUserName,
   getNumericUserId,
 } from "../utils/auth";
+import { MemberHeaderActions } from "../components/MemberHeaderActions";
 
 const API_BASE = "http://127.0.0.1:8000";
 
@@ -202,7 +200,6 @@ const readJson = async <T,>(response: Response, fallback: string): Promise<T> =>
 export const JournalEvaluationSection = () => {
   const authUser = getAuthUser();
   const USER_ID = getNumericUserId(authUser);
-  const userInitials = getAuthUserInitials(authUser);
   const today = localDateString(new Date());
   const [selectedDate, setSelectedDate] = useState(today);
   const [visibleMonth, setVisibleMonth] = useState(
@@ -551,21 +548,7 @@ export const JournalEvaluationSection = () => {
                 ? "Memuat data"
                 : "Data tersinkron"}
           </span>
-          <button
-            type="button"
-            aria-label="Notifikasi"
-            className="relative flex h-8 w-8 items-center justify-center rounded-full hover:bg-[#e8ece3]"
-          >
-            <Bell className="h-[18px] w-[18px] text-[#203d32]" />
-          </button>
-          <div
-            className="flex h-[32px] w-[32px] items-center justify-center rounded-full bg-[#dcebb2]"
-            aria-label={`Profil ${getAuthUserName(authUser)}`}
-          >
-            <span className="text-[11px] font-bold text-[#203d32]">
-              {userInitials}
-            </span>
-          </div>
+          <MemberHeaderActions />
         </div>
       </header>
 

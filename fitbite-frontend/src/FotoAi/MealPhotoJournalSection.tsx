@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
-import { getAuthUser, getAuthUserInitials, getNumericUserId } from "../utils/auth";
+import { getAuthUserInitials } from "../utils/auth";
+import type { SyncStatus } from "../utils/syncStatus";
 import {
   ChevronRight,
   Bell,
@@ -98,7 +99,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
   const [selectedMealType, setSelectedMealType] = useState("Makan siang");
   const [checked, setChecked] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("Belum disinkronkan");
   const [rows, setRows] = useState<Meal[]>(initialMeals);
   
   // Tanggal & waktu default otomatis mengikuti hari dan jam saat ini (zona waktu lokal)
@@ -197,6 +198,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
 
   const analyzePhoto = async (file: File) => {
     setIsAnalyzing(true);
+    setSyncStatus("Memuat data");
     setAnalysisError(null);
     setAnalysisSuccess(null);
 
@@ -215,7 +217,9 @@ export const MealPhotoJournalSection = (): ReactElement => {
       } else {
         setAnalysisError("AI tidak mendeteksi komponen makanan yang jelas. Silakan coba foto lain atau input manual.");
       }
+      setSyncStatus("Data tersinkron");
     } catch (err: any) {
+      setSyncStatus("Gagal sinkron");
       console.error("Error analyzing photo with 9Router AI:", err);
       const detailMsg =
         err?.response?.data?.detail ||
@@ -288,30 +292,24 @@ export const MealPhotoJournalSection = (): ReactElement => {
     const numericUserId = getNumericUserId(getAuthUser());
 
     try {
-      await Promise.all(
-        rows.map((r) =>
-          axios.post("http://127.0.0.1:8000/api/food-logs", {
-            id_user: numericUserId,
-            id_catalog: null,
-            tanggal: entryDate,
-            slot_makan: selectedMealType,
-            metode_input: "foto_ai",
-            nama_makanan: r.name.trim() || "Menu Foto AI",
-            jumlah_porsi: 1,
-            basis_gram: extractBasisGram(r.portion),
-            kalori_per_100g: Math.max(0, parseAngka(r.calories)),
-            protein_per_100g: Math.max(0, parseAngka(r.nutrients[0])),
-            karbo_per_100g: Math.max(0, parseAngka(r.nutrients[1])),
-            lemak_per_100g: Math.max(0, parseAngka(r.nutrients[2])),
-          })
-        )
-      );
-      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
+      // 1. Simpan ke Backend FastAPI
+      await axios.post("http://localhost:8000/api/meals/log", {
+        date: entryDate,
+        meal_slot: selectedMealType,
+        time: `${entryTime} WIB`,
+        method: "foto_ai",
+        items: rows.map((r) => ({
+          name: r.name,
+          detail: r.detail,
+          portion: r.portion,
+          calories: r.calories,
+          nutrients: r.nutrients,
+        })),
+      });
+      setSyncStatus("Data tersimpan");
     } catch (err) {
-      console.warn("Gagal simpan ke backend /api/food-logs, fallback ke storage lokal:", err);
-      setAnalysisError("Gagal menyimpan ke server. Data disimpan sementara secara lokal.");
-    } finally {
-      setIsSaving(false);
+      setSyncStatus("Gagal sinkron");
+      console.warn("Gagal simpan ke backend /api/meals/log, fallback ke storage lokal:", err);
     }
 
     setSaved(true);
@@ -459,7 +457,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
         </nav>
         <div className="inline-flex items-center gap-4">
           <span className="rounded-full bg-[#f0f3ec] px-3 py-1 font-semibold text-[11px] text-[#728078]">
-            Data contoh
+            {syncStatus}
           </span>
           <button
             type="button"

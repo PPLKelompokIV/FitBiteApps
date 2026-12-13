@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Activity,
-  Bell,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -14,6 +13,7 @@ import {
   Utensils,
 } from "lucide-react";
 import { HealthAppSidebarSection } from "../FotoAi/HealthAppSidebarSection";
+import { MemberHeaderActions } from "../components/MemberHeaderActions";
 
 type EvaluationStatus = "tercapai" | "kurang" | "berlebih";
 
@@ -446,23 +446,7 @@ export default function JurnalEvaluasiPage(): ReactElement {
             <span className="rounded-full bg-[#edf0eb] px-3 py-1 text-[10px] font-medium text-[#5c6b63]">
               {loadError ? "Sinkronisasi tertunda" : isLoading ? "Memuat data" : "Data tersimpan"}
             </span>
-            <button
-              type="button"
-              onClick={() => navigate("/profil-pengingat")}
-              aria-label="Buka pengingat"
-              className="relative rounded-full p-2 text-[#5c6b63] hover:bg-[#edf0eb]"
-            >
-              <Bell className="h-4 w-4" />
-              <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#167653]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate("/profil-pengingat")}
-              aria-label="Buka profil"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-[#e2f0e7] text-[10px] font-bold text-[#167653]"
-            >
-              NP
-            </button>
+            <MemberHeaderActions />
           </div>
         </header>
 

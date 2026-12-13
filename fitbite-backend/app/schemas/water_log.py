@@ -1,6 +1,7 @@
-from pydantic import BaseModel, field_validator
-from typing import Optional
 from datetime import date
+from typing import Optional
+from pydantic import BaseModel, field_validator
+
 
 class WaterLogCreateRequest(BaseModel):
     id_user: int = 1
@@ -23,6 +24,7 @@ class WaterLogCreateRequest(BaseModel):
             raise ValueError("Jumlah air harus lebih besar dari 0 ml.")
         return v
 
+
 class WaterLogUpdateRequest(BaseModel):
     waktu: Optional[str] = None
     jumlah_ml: Optional[int] = None
@@ -35,6 +37,7 @@ class WaterLogUpdateRequest(BaseModel):
             raise ValueError("Jumlah air harus lebih besar dari 0 ml.")
         return v
 
+
 class WaterLogResponse(BaseModel):
     id_water_log: int
     id_user: int
@@ -42,4 +45,4 @@ class WaterLogResponse(BaseModel):
     waktu: str
     jumlah_ml: int
     catatan: Optional[str]
-
+    target_dinamis: Optional[int] = None

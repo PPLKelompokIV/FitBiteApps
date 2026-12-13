@@ -3,17 +3,19 @@ import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import {
   getAuthUser,
-  getAuthUserInitials,
   getNumericUserId,
 } from "../utils/auth";
+import type { SyncStatus } from "../utils/syncStatus";
 import { BarcodeScannerPanel } from "./BarcodeScannerPanel";
+import { MemberHeaderActions } from "../components/MemberHeaderActions";
+import { QuickAddFoodForm } from "./QuickAddFoodForm";
+import { resolveMenuImage } from "./menuImages";
 import fotoHidangan from "../assets/foto-hidangan.png";
 import fotoHidangan2 from "../assets/foto-hidangan-2.png";
 import fotoHidangan3 from "../assets/foto-hidangan-3.png";
 import {
   ChevronRight,
   ChevronDown,
-  Bell,
   Calendar,
   Pencil,
   Search,
@@ -334,6 +336,7 @@ function getDefaultMealsForDate(dateStr: string, todayStr: string): Meal[] {
 
 type MenuRecommendationItem = {
   id_catalog?: number;
+  catalogUuid?: string;
   title: string;
   category: string;
   servingLabel: string;
@@ -399,7 +402,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 39.0,
       fat: 1.8,
       tag: "Tinggi serat",
-      image: fotoHidangan,
+      image: resolveMenuImage("Oatmeal Matang", "Pokok"),
     },
     {
       id_catalog: 24,
@@ -412,7 +415,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 31.0,
       fat: 1.8,
       tag: "Tinggi protein",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Greek Yogurt Plain", "Camilan"),
     },
     {
       id_catalog: 5,
@@ -425,7 +428,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 34.6,
       fat: 7.7,
       tag: "Energi pagi stabil",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Roti Gandum Utuh", "Pokok"),
     },
     {
       id_catalog: 9,
@@ -438,7 +441,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 9.7,
       fat: 25.3,
       tag: "Kenyang lebih lama",
-      image: fotoHidangan,
+      image: resolveMenuImage("Telur Ayam Rebus", "Lauk"),
     },
   ],
   "Makan siang": [
@@ -453,7 +456,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 34.0,
       fat: 4.2,
       tag: "Rendah lemak",
-      image: fotoHidangan,
+      image: resolveMenuImage("Ikan Nila Bakar", "Lauk"),
     },
     {
       id_catalog: 13,
@@ -466,7 +469,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 32.0,
       fat: 14.0,
       tag: "Kaya serat",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Gado-gado Tahu Kukus", "Sayur"),
     },
     {
       id_catalog: 8,
@@ -479,7 +482,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 31.4,
       fat: 9.1,
       tag: "Makro seimbang",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Dada Ayam Panggang", "Lauk"),
     },
     {
       id_catalog: 15,
@@ -492,7 +495,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 45.0,
       fat: 11.0,
       tag: "Padat nutrisi",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Pepes Ikan Salmon", "Lauk"),
     },
   ],
   "Makan malam": [
@@ -507,7 +510,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 8.5,
       fat: 3.1,
       tag: "Rendah kalori",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Ikan Nila Bakar", "Lauk"),
     },
     {
       id_catalog: 13,
@@ -520,7 +523,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 18.9,
       fat: 10.0,
       tag: "Ramah pencernaan",
-      image: fotoHidangan,
+      image: resolveMenuImage("Tahu Putih Kukus", "Lauk"),
     },
     {
       id_catalog: 7,
@@ -533,7 +536,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 10.0,
       fat: 7.6,
       tag: "Tinggi protein",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Dada Ayam Rebus", "Lauk"),
     },
     {
       id_catalog: 4,
@@ -546,7 +549,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 30.0,
       fat: 12.0,
       tag: "Hangat & nyaman",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Soto Ayam Bening", "Lauk"),
     },
   ],
   Camilan: [
@@ -561,7 +564,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 6.0,
       fat: 1.5,
       tag: "Tinggi protein",
-      image: fotoHidangan3,
+      image: resolveMenuImage("Greek Yogurt Plain Low Fat", "Camilan"),
     },
     {
       id_catalog: 25,
@@ -574,7 +577,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 10.0,
       fat: 5.0,
       tag: "Kaya serat",
-      image: fotoHidangan,
+      image: resolveMenuImage("Edamame Rebus", "Camilan"),
     },
     {
       id_catalog: 19,
@@ -587,7 +590,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 30.4,
       fat: 0.6,
       tag: "Segar & ringan",
-      image: fotoHidangan2,
+      image: resolveMenuImage("Pepaya Potong", "Buah"),
     },
     {
       id_catalog: 23,
@@ -600,7 +603,7 @@ const MENU_RECOMMENDATIONS_BY_SLOT: Record<string, MenuRecommendationItem[]> = {
       carb: 6.0,
       fat: 15.0,
       tag: "Lemak sehat",
-      image: fotoHidangan,
+      image: resolveMenuImage("Almond Panggang Tanpa Garam", "Camilan"),
     },
   ],
 };
@@ -1033,9 +1036,13 @@ function Field({
 
 function AddFoodPanel({
   onSubmitFoodLog,
+  onLogRecommendation,
+  loggingMenuKey,
+  justLoggedMenuKey,
   savingLoading,
   mealsList,
   dailyTargetCal = 1958,
+  todayTotalCalories,
   apiMenusBySlot,
 }: {
   onSubmitFoodLog: (payload: {
@@ -1052,9 +1059,17 @@ function AddFoodPanel({
     fatPer100g: number;
     customDetail?: string;
   }) => Promise<boolean>;
+  onLogRecommendation: (
+    slotName: string,
+    menu: MenuRecommendationItem,
+    cardKey: string
+  ) => Promise<boolean>;
+  loggingMenuKey: string | null;
+  justLoggedMenuKey: string | null;
   savingLoading: boolean;
   mealsList: Meal[];
   dailyTargetCal?: number;
+  todayTotalCalories?: number;
   apiMenusBySlot?: Record<string, MenuRecommendationItem[]>;
 }) {
   const navigate = useNavigate();
@@ -1084,10 +1099,20 @@ function AddFoodPanel({
   const [qaName, setQaName] = useState("");
   const [qaPortion, setQaPortion] = useState("");
   const [qaCalories, setQaCalories] = useState("");
+  const [qaMealType, setQaMealType] = useState("Makan siang");
   const [qaProtein, setQaProtein] = useState("");
   const [qaCarb, setQaCarb] = useState("");
   const [qaFat, setQaFat] = useState("");
   const [qaError, setQaError] = useState("");
+  const [qaSuccess, setQaSuccess] = useState<{
+    source: "tab" | "card";
+    message: string;
+  } | null>(null);
+
+  const handleSelectMealSlot = (slot: string) => {
+    setActiveMeal(slot);
+    setQaMealType(slot);
+  };
 
   // FIT-103: Debounce 300 ms untuk input kata kunci sebelum mengirim kueri ke backend
   useEffect(() => {
@@ -1248,8 +1273,9 @@ function AddFoodPanel({
     }
   };
 
-  const handleExecuteQuickAdd = async () => {
+  const handleExecuteQuickAdd = async (source: "tab" | "card" = "tab") => {
     setQaError("");
+    setQaSuccess(null);
     setNotice("");
     const trimmedName = qaName.trim();
     if (!trimmedName) {
@@ -1263,11 +1289,15 @@ function AddFoodPanel({
       return;
     }
 
+    const targetMealType = mealTabs.includes(qaMealType)
+      ? qaMealType
+      : activeMeal;
+
     let p = 0;
     if (qaProtein.trim() !== "") {
       const parsedP = parseFloat(qaProtein.replace(",", "."));
       if (isNaN(parsedP) || parsedP < 0) {
-        setQaError("Nilai protein harus berupa angka positif.");
+        setQaError("Nilai protein tidak boleh bernilai negatif.");
         return;
       }
       p = parsedP;
@@ -1277,7 +1307,7 @@ function AddFoodPanel({
     if (qaCarb.trim() !== "") {
       const parsedK = parseFloat(qaCarb.replace(",", "."));
       if (isNaN(parsedK) || parsedK < 0) {
-        setQaError("Nilai karbohidrat harus berupa angka positif.");
+        setQaError("Nilai karbohidrat tidak boleh bernilai negatif.");
         return;
       }
       k = parsedK;
@@ -1287,14 +1317,14 @@ function AddFoodPanel({
     if (qaFat.trim() !== "") {
       const parsedL = parseFloat(qaFat.replace(",", "."));
       if (isNaN(parsedL) || parsedL < 0) {
-        setQaError("Nilai lemak harus berupa angka positif.");
+        setQaError("Nilai lemak tidak boleh bernilai negatif.");
         return;
       }
       l = parsedL;
     }
 
     const ok = await onSubmitFoodLog({
-      slotName: activeMeal,
+      slotName: targetMealType,
       method: "quick_add",
       name: trimmedName,
       portionMultiplier: 1,
@@ -1307,9 +1337,10 @@ function AddFoodPanel({
     });
 
     if (ok) {
-      setNotice(
-        `✓ ${trimmedName} (${Math.round(parsedCal)} kkal) berhasil dicatat ke ${activeMeal}!`
-      );
+      const addedCal = Math.round(parsedCal);
+      const nextTotal = Math.round((todayTotalCalories ?? 0) + addedCal);
+      const successMsg = `${trimmedName} (+${addedCal} kkal) berhasil disimpan ke ${targetMealType}. Today's Total: ${nextTotal.toLocaleString("id-ID")} kkal.`;
+      setQaSuccess({ source, message: successMsg });
       setQaName("");
       setQaPortion("");
       setQaCalories("");
@@ -1354,7 +1385,7 @@ function AddFoodPanel({
         <SegmentedTabs
           values={mealTabs}
           selected={activeMeal}
-          onSelect={setActiveMeal}
+          onSelect={handleSelectMealSlot}
           testIdPrefix="slot-tab"
         />
         {activeTab === "Rekomendasi Menu" &&
@@ -1486,91 +1517,108 @@ function AddFoodPanel({
                   data-testid="daftar-kartu-saran-menu-tab"
                   className="flex w-full flex-col gap-2.5"
                 >
-                  {slotInfo.menus.map((menu) => (
-                    <article
-                      key={`${activeMeal}-${menu.title}`}
-                      data-testid="kartu-saran-menu-tab"
-                      className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#e1e7df] bg-[#f8faf6] p-3 transition-shadow hover:shadow-xs"
-                    >
-                      <div className="flex items-start gap-3">
-                        <img
-                          src={menu.image}
-                          alt={menu.title}
-                          className="h-16 w-16 shrink-0 rounded-[9px] object-cover"
-                        />
-                        <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] ${
-                                menu.fitsQuota
-                                  ? "bg-[#eaf3e9] text-[#167653]"
-                                  : "bg-[#fbf2e2] text-[#a86c24]"
-                              } ${semiboldClass}`}
+                  {slotInfo.menus.map((menu) => {
+                    const cardKey = `tab-${activeMeal}-${menu.title}`;
+                    const isLoggingThis = loggingMenuKey === cardKey;
+                    const isLoggedThis = justLoggedMenuKey === cardKey;
+                    return (
+                      <article
+                        key={`${activeMeal}-${menu.title}`}
+                        data-testid="kartu-saran-menu-tab"
+                        className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[#e1e7df] bg-[#f8faf6] p-3 transition-shadow hover:shadow-xs"
+                      >
+                        <div className="flex items-start gap-3">
+                          <img
+                            src={menu.image}
+                            alt={menu.title}
+                            className="h-16 w-16 shrink-0 rounded-[9px] object-cover"
+                          />
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                                  menu.fitsQuota
+                                    ? "bg-[#eaf3e9] text-[#167653]"
+                                    : "bg-[#fbf2e2] text-[#a86c24]"
+                                } ${semiboldClass}`}
+                              >
+                                {menu.fitsQuota
+                                  ? "Pas dengan sisa kuota"
+                                  : "Opsi porsi ringan"}
+                              </span>
+                              <span
+                                className={`text-xs text-[#167653] ${boldClass}`}
+                              >
+                                {menu.cal} kkal
+                              </span>
+                            </div>
+                            <h4
+                              className={`text-[13px] leading-[19px] text-[#203d32] ${boldClass}`}
                             >
-                              {menu.fitsQuota
-                                ? "Pas dengan sisa kuota"
-                                : "Opsi porsi ringan"}
-                            </span>
-                            <span
-                              className={`text-xs text-[#167653] ${boldClass}`}
+                              {menu.title}
+                            </h4>
+                            <p
+                              className={`text-[11px] text-[#728078] ${textClass}`}
                             >
-                              {menu.cal} kkal
-                            </span>
-                          </div>
-                          <h4
-                            className={`text-[13px] leading-[19px] text-[#203d32] ${boldClass}`}
-                          >
-                            {menu.title}
-                          </h4>
-                          <p
-                            className={`text-[11px] text-[#728078] ${textClass}`}
-                          >
-                            {menu.servingLabel} ({menu.gram} g) • {menu.tag}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-[#5c6b62]">
-                            <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
-                              Protein {String(menu.prot).replace(".", ",")} g
-                            </span>
-                            <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
-                              Karbo {String(menu.carb).replace(".", ",")} g
-                            </span>
-                            <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
-                              Lemak {String(menu.fat).replace(".", ",")} g
-                            </span>
+                              {menu.servingLabel} ({menu.gram} g) • {menu.tag}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] text-[#5c6b62]">
+                              <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                                Protein {String(menu.prot).replace(".", ",")} g
+                              </span>
+                              <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                                Karbo {String(menu.carb).replace(".", ",")} g
+                              </span>
+                              <span className="rounded bg-white px-1.5 py-0.5 border border-[#e1e7df]">
+                                Lemak {String(menu.fat).replace(".", ",")} g
+                              </span>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={savingLoading}
-                        onClick={async () => {
-                          setNotice("");
-                          const ok = await onSubmitFoodLog({
-                            slotName: activeMeal,
-                            method: "katalog",
-                            id_catalog: menu.id_catalog,
-                            name: menu.title,
-                            portionMultiplier: 1,
-                            baseGram: menu.gram,
-                            calPer100g: menu.cal,
-                            protPer100g: menu.prot,
-                            carbPer100g: menu.carb,
-                            fatPer100g: menu.fat,
-                            customDetail: `${menu.servingLabel} • ${menu.gram} g`,
-                          });
-                          if (ok) {
-                            setNotice(
-                              `✓ ${menu.title} (${menu.cal} kkal) berhasil dicatat ke ${activeMeal}!`
+                        <button
+                          type="button"
+                          data-testid="btn-pilih-catat-rekomendasi-tab"
+                          aria-label={`Pilih & Catat ${menu.title} ke Jurnal (${activeMeal})`}
+                          disabled={savingLoading || isLoggingThis}
+                          onClick={async () => {
+                            setNotice("");
+                            const ok = await onLogRecommendation(
+                              activeMeal,
+                              menu,
+                              cardKey
                             );
-                          }
-                        }}
-                        className={`flex min-h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[#167653] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 cursor-pointer ${semiboldClass}`}
-                      >
-                        <Plus className="h-3.5 w-3.5 shrink-0" />
-                        <span>Pilih &amp; catat ke {activeMeal}</span>
-                      </button>
-                    </article>
-                  ))}
+                            if (ok) {
+                              setNotice(
+                                `✓ ${menu.title} (${menu.cal} kkal) berhasil disimpan ke food_log (${activeMeal})!`
+                              );
+                            }
+                          }}
+                          className={`flex min-h-8 w-full items-center justify-center gap-1.5 rounded-[8px] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-white transition-colors disabled:opacity-60 cursor-pointer ${
+                            isLoggedThis
+                              ? "bg-[#125f43]"
+                              : "bg-[#167653] hover:bg-[#125f43]"
+                          } ${semiboldClass}`}
+                        >
+                          {isLoggingThis ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                              <span>Menyimpan...</span>
+                            </>
+                          ) : isLoggedThis ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 shrink-0" />
+                              <span>Tercatat ke Jurnal</span>
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="h-3.5 w-3.5 shrink-0" />
+                              <span>Pilih &amp; Catat ke Jurnal</span>
+                            </>
+                          )}
+                        </button>
+                      </article>
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -1847,96 +1895,29 @@ function AddFoodPanel({
         )}
 
         {activeTab === "Quick Add" && (
-          <div className="flex w-full flex-col items-start gap-4">
-            <div className="flex w-full flex-col gap-1">
-              <span
-                className={`text-[13px] leading-[19.5px] text-[#203d32] ${semiboldClass}`}
-              >
-                Catat Makanan Cepat (Quick Add)
-              </span>
-              <p
-                className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
-              >
-                Masukkan nama makanan, kalori, dan makro opsional untuk dicatat
-                ke <strong>{activeMeal}</strong>.
-              </p>
-            </div>
-
-            <div className="flex w-full flex-col gap-3">
-              <Field
-                label="Nama makanan *"
-                value={qaName}
-                onChange={setQaName}
-                placeholder="cth. Jus alpukat, Pisang goreng, Kopi latte"
-              />
-              <div className="flex w-full items-end gap-3.5">
-                <Field
-                  label="Porsi / Takaran (opsional)"
-                  value={qaPortion}
-                  onChange={setQaPortion}
-                  placeholder="cth. 1 gelas, 1 porsi, 150 g"
-                />
-                <div className="w-[145px]">
-                  <Field
-                    label="Kalori *"
-                    value={qaCalories}
-                    onChange={setQaCalories}
-                    type="number"
-                    min="0"
-                    step="any"
-                    unit="kkal"
-                    placeholder="150"
-                  />
-                </div>
-              </div>
-              <div className="flex w-full items-end gap-2.5">
-                <Field
-                  label="Protein (opsional)"
-                  value={qaProtein}
-                  onChange={setQaProtein}
-                  type="number"
-                  min="0"
-                  step="any"
-                  unit="g"
-                  placeholder="0"
-                />
-                <Field
-                  label="Karbo (opsional)"
-                  value={qaCarb}
-                  onChange={setQaCarb}
-                  type="number"
-                  min="0"
-                  step="any"
-                  unit="g"
-                  placeholder="0"
-                />
-                <Field
-                  label="Lemak (opsional)"
-                  value={qaFat}
-                  onChange={setQaFat}
-                  type="number"
-                  min="0"
-                  step="any"
-                  unit="g"
-                  placeholder="0"
-                />
-              </div>
-            </div>
-
-            {qaError && (
-              <p className="text-xs text-red-600 font-medium">{qaError}</p>
-            )}
-
-            <button
-              type="button"
-              disabled={savingLoading}
-              onClick={handleExecuteQuickAdd}
-              className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] bg-[#167653] px-[18px] py-[11px] text-sm leading-[21px] text-white transition-colors hover:bg-[#125f43] disabled:opacity-60 cursor-pointer ${semiboldClass}`}
-            >
-              <Plus className="h-[17px] w-[17px]" />
-              Tambah ke {activeMeal}
-            </button>
-          </div>
+          <QuickAddFoodForm
+            variant="tab"
+            name={qaName}
+            onNameChange={setQaName}
+            portion={qaPortion}
+            onPortionChange={setQaPortion}
+            calories={qaCalories}
+            onCaloriesChange={setQaCalories}
+            mealType={qaMealType}
+            onMealTypeChange={handleSelectMealSlot}
+            protein={qaProtein}
+            onProteinChange={setQaProtein}
+            carb={qaCarb}
+            onCarbChange={setQaCarb}
+            fat={qaFat}
+            onFatChange={setQaFat}
+            errorMessage={qaError}
+            successMessage={
+              qaSuccess?.source === "tab" ? qaSuccess.message : undefined
+            }
+            savingLoading={savingLoading}
+            onSubmit={() => handleExecuteQuickAdd("tab")}
+          />
         )}
 
         {activeTab === "Foto AI" && (
@@ -1989,84 +1970,29 @@ function AddFoodPanel({
             Alternatif saat makanan belum ada di katalog.
           </p>
         </header>
-        <div className="flex w-full flex-col items-start gap-3">
-          <div className="flex w-full items-center justify-between">
-            <h3
-              className={`text-sm leading-[21px] text-[#203d32] ${boldClass}`}
-            >
-              Quick Add
-            </h3>
-            <span
-              className={`rounded-full bg-[#f0f3ec] px-2.5 py-1 text-[11px] text-[#728078] ${semiboldClass}`}
-            >
-              Target: {activeMeal}
-            </span>
-          </div>
-          <div className="flex w-full items-end gap-3">
-            <Field
-              label="Nama makanan *"
-              value={qaName}
-              onChange={setQaName}
-              placeholder="cth. Jus jambu tanpa gula"
-            />
-            <div className="w-[145px]">
-              <Field
-                label="Kalori *"
-                value={qaCalories}
-                onChange={setQaCalories}
-                type="number"
-                min="0"
-                step="any"
-                unit="kkal"
-                placeholder="90"
-              />
-            </div>
-          </div>
-          <div className="flex w-full items-end gap-2.5">
-            <Field
-              label="Protein (opsional)"
-              value={qaProtein}
-              onChange={setQaProtein}
-              type="number"
-              min="0"
-              step="any"
-              unit="g"
-              placeholder="0"
-            />
-            <Field
-              label="Karbo (opsional)"
-              value={qaCarb}
-              onChange={setQaCarb}
-              type="number"
-              min="0"
-              step="any"
-              unit="g"
-              placeholder="0"
-            />
-            <Field
-              label="Lemak (opsional)"
-              value={qaFat}
-              onChange={setQaFat}
-              type="number"
-              min="0"
-              step="any"
-              unit="g"
-              placeholder="0"
-            />
-          </div>
-          {qaError && (
-            <p className="text-xs text-red-600 font-medium">{qaError}</p>
-          )}
-          <button
-            type="button"
-            disabled={savingLoading}
-            onClick={handleExecuteQuickAdd}
-            className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-solid border-[#167653] bg-white px-[18px] py-[11px] text-sm text-[#167653] transition-colors hover:bg-[#eaf3e9] cursor-pointer ${semiboldClass}`}
-          >
-            <Plus className="h-4 w-4" />
-            Catat manual ke {activeMeal}
-          </button>
-        </div>
+        <QuickAddFoodForm
+          variant="card"
+          name={qaName}
+          onNameChange={setQaName}
+          portion={qaPortion}
+          onPortionChange={setQaPortion}
+          calories={qaCalories}
+          onCaloriesChange={setQaCalories}
+          mealType={qaMealType}
+          onMealTypeChange={handleSelectMealSlot}
+          protein={qaProtein}
+          onProteinChange={setQaProtein}
+          carb={qaCarb}
+          onCarbChange={setQaCarb}
+          fat={qaFat}
+          onFatChange={setQaFat}
+          errorMessage={qaError}
+          successMessage={
+            qaSuccess?.source === "card" ? qaSuccess.message : undefined
+          }
+          savingLoading={savingLoading}
+          onSubmit={() => handleExecuteQuickAdd("card")}
+        />
         <div className="h-px w-full bg-[#e1e7df]" />
         <div className="flex w-full flex-col items-start gap-2.5">
           <div className="flex w-full items-center gap-3">
@@ -2114,10 +2040,17 @@ function AddFoodPanel({
 export const FoodJournalWorkspaceSection = (): ReactElement => {
   const authUser = getAuthUser();
   const numericUserId = getNumericUserId(authUser);
-  const userInitials = getAuthUserInitials(authUser);
   const [recommendationMeal, setRecommendationMeal] = useState("Makan siang");
   const [savingLoading, setSavingLoading] = useState(false);
   const [isDateMenuOpen, setIsDateMenuOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("Memuat data");
+  const markSynced = (): void => {
+    setSyncStatus((current) =>
+      current === "Gagal sinkron" || current === "Data tersimpan"
+        ? current
+        : "Data tersinkron",
+    );
+  };
 
   const [toast, setToast] = useState<{
     show: boolean;
@@ -2204,56 +2137,107 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   const [apiMenusBySlot, setApiMenusBySlot] = useState<
     Record<string, MenuRecommendationItem[]> | undefined
   >(undefined);
+  const [loggingMenuKey, setLoggingMenuKey] = useState<string | null>(null);
+  const [justLoggedMenuKey, setJustLoggedMenuKey] = useState<string | null>(
+    null
+  );
 
   const [dailySummary, setDailySummary] = useState({
+    totalCalNum: 0,
+    targetCalNum: 1958,
+    progressPercent: 0,
     totalCalories: "0 kkal",
     protein: "0 / 100 g",
     karbo: "0 / 190 g",
     lemak: "0 / 60 g",
     sisaEnergi: "1.958 kkal",
   });
+  const [lastAddedDelta, setLastAddedDelta] = useState<{
+    cal: number;
+    name: string;
+  } | null>(null);
 
-  const updateSummaryFromMeals = (meals: Meal[], targetOverride?: number) => {
+  const flashTodayTotalDelta = (addedCal: number, itemName: string) => {
+    const rounded = Math.round(addedCal);
+    if (rounded <= 0) return;
+    setLastAddedDelta({ cal: rounded, name: itemName });
+    window.setTimeout(() => {
+      setLastAddedDelta((prev) =>
+        prev && prev.cal === rounded && prev.name === itemName ? null : prev
+      );
+    }, 4500);
+  };
+
+  const updateSummaryFromMeals = (
+    meals: Meal[],
+    targetOverride?: number,
+    serverTotals?: {
+      total_kalori_kkal?: number;
+      total_protein_g?: number;
+      total_karbo_g?: number;
+      total_lemak_g?: number;
+    }
+  ): number => {
     let totalCal = 0;
     let totalProt = 0;
     let totalCarb = 0;
     let totalFat = 0;
 
-    meals.forEach((m) => {
-      m.items.forEach((it) => {
-        totalCal += Math.max(0, parseFloat(it.calories) || 0);
-        if (it.nutrients && it.nutrients.length === 3) {
-          totalProt += Math.max(0, Number(it.nutrients[0]) || 0);
-          totalCarb += Math.max(0, Number(it.nutrients[1]) || 0);
-          totalFat += Math.max(0, Number(it.nutrients[2]) || 0);
-        }
+    if (
+      serverTotals &&
+      typeof serverTotals.total_kalori_kkal === "number" &&
+      Number.isFinite(serverTotals.total_kalori_kkal)
+    ) {
+      totalCal = Math.max(0, serverTotals.total_kalori_kkal);
+      totalProt = Math.max(0, Number(serverTotals.total_protein_g) || 0);
+      totalCarb = Math.max(0, Number(serverTotals.total_karbo_g) || 0);
+      totalFat = Math.max(0, Number(serverTotals.total_lemak_g) || 0);
+    } else {
+      meals.forEach((m) => {
+        m.items.forEach((it) => {
+          totalCal += Math.max(0, parseFloat(it.calories) || 0);
+          if (it.nutrients && it.nutrients.length === 3) {
+            totalProt += Math.max(0, Number(it.nutrients[0]) || 0);
+            totalCarb += Math.max(0, Number(it.nutrients[1]) || 0);
+            totalFat += Math.max(0, Number(it.nutrients[2]) || 0);
+          }
+        });
       });
-    });
+    }
 
+    const roundedTotalCal = Math.round(totalCal);
     const targetCal = Math.round(targetOverride ?? apiTdeeDinamis ?? 1958);
-    const sisa = Math.max(0, targetCal - Math.round(totalCal));
+    const sisa = Math.max(0, targetCal - roundedTotalCal);
+    const progressPercent =
+      targetCal > 0
+        ? Math.min(100, Math.round((roundedTotalCal / targetCal) * 100))
+        : 0;
 
     setDailySummary({
-      totalCalories: `${Math.round(totalCal).toLocaleString("id-ID")} kkal`,
+      totalCalNum: roundedTotalCal,
+      targetCalNum: targetCal,
+      progressPercent,
+      totalCalories: `${roundedTotalCal.toLocaleString("id-ID")} kkal`,
       protein: `${Math.round(totalProt)} / 100 g`,
       karbo: `${Math.round(totalCarb)} / 190 g`,
       lemak: `${Math.round(totalFat)} / 60 g`,
       sisaEnergi: `${sisa.toLocaleString("id-ID")} kkal`,
     });
+    return roundedTotalCal;
   };
 
   useEffect(() => {
-    const thumbImages = [fotoHidangan, fotoHidangan2, fotoHidangan3];
     axios
       .get(
         `http://127.0.0.1:8000/api/menu-recommendations?id_user=${numericUserId}&tanggal=${selectedDate}&slot_makan=Makan%20siang`
       )
       .then((res) => {
         const data = res.data?.data;
-        if (!data) return;
+        if (!data) throw new Error("Respons rekomendasi tidak valid.");
         const tdeeVal = Number(data.tdee_dinamis_kkal);
         if (Number.isFinite(tdeeVal) && tdeeVal > 0) {
           setApiTdeeDinamis(tdeeVal);
+          updateSummaryFromMeals(mealsList, tdeeVal);
         }
         if (
           data.rekomendasi_per_slot &&
@@ -2263,12 +2247,17 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           Object.entries(data.rekomendasi_per_slot).forEach(
             ([slotKey, items]: [string, any]) => {
               if (Array.isArray(items)) {
-                mapped[slotKey] = items.map((it: any, idx: number) => {
+                mapped[slotKey] = items.map((it: any) => {
                   const numId = Number(it.id_catalog);
+                  const menuName = String(it.nama_makanan);
+                  const menuCategory = String(it.kategori);
                   return {
                     id_catalog: Number.isInteger(numId) ? numId : undefined,
-                    title: String(it.nama_makanan),
-                    category: String(it.kategori),
+                    catalogUuid: it.id_catalog
+                      ? String(it.id_catalog)
+                      : undefined,
+                    title: menuName,
+                    category: menuCategory,
                     servingLabel: String(
                       it.ukuran_sajian ||
                         `${Math.round(Number(it.berat_gram) || 100)} g`
@@ -2279,7 +2268,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
                     carb: Number(it.karbohidrat_g) || 0,
                     fat: Number(it.lemak_g) || 0,
                     tag: String(it.label_gizi || "Menu sehat"),
-                    image: thumbImages[idx % thumbImages.length],
+                    image: resolveMenuImage(menuName, menuCategory),
                   };
                 });
               }
@@ -2287,13 +2276,15 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           );
           setApiMenusBySlot(mapped);
         }
+        markSynced();
       })
       .catch(() => {
-        // Fallback aman ke data lokal bila server tidak aktif
+        setSyncStatus("Gagal sinkron");
       });
   }, [numericUserId, selectedDate, mealsList]);
 
   useEffect(() => {
+    setSyncStatus("Memuat data");
     localStorage.setItem("fitbite_journal_active_date", selectedDate);
     const initialForDate = loadMealsForDate(selectedDate);
     setMealsList(initialForDate);
@@ -2337,9 +2328,13 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
 
           setMealsList(syncedMeals);
           updateSummaryFromMeals(syncedMeals);
+          markSynced();
+        } else {
+          throw new Error("Respons jurnal makanan tidak valid.");
         }
       })
       .catch(() => {
+        setSyncStatus("Gagal sinkron");
         showToast(
           "Gagal Memuat Jurnal",
           "Catatan makanan gagal dimuat dari server. Periksa koneksi lalu muat ulang halaman.",
@@ -2362,9 +2357,13 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     axios
       .delete(`http://127.0.0.1:8000/api/food-logs/${id_food_log}`)
       .then(() => {
+        setSyncStatus("Data tersimpan");
         window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
       })
-      .catch((err) => console.warn("Gagal hapus log dari DB:", err));
+      .catch((err) => {
+        setSyncStatus("Gagal sinkron");
+        console.warn("Gagal hapus log dari DB:", err);
+      });
   };
 
   const handleSubmitFoodLog = async (payload: {
@@ -2385,9 +2384,12 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     try {
       const isBarcodeMethod =
         payload.method === "barcode" && Boolean(payload.barcode);
+      const isQuickAddMethod = payload.method === "quick_add";
       const endpoint = isBarcodeMethod
         ? "http://127.0.0.1:8000/api/foods/barcode/log"
-        : "http://127.0.0.1:8000/api/food-logs";
+        : isQuickAddMethod
+          ? "http://127.0.0.1:8000/api/food-logs/quick-add"
+          : "http://127.0.0.1:8000/api/food-logs";
       const requestBody = isBarcodeMethod
         ? {
             id_user: numericUserId,
@@ -2403,22 +2405,38 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
             karbo_per_sajian: payload.carbPer100g,
             lemak_per_sajian: payload.fatPer100g,
           }
-        : {
-            id_user: numericUserId,
-            id_catalog:
-              typeof payload.id_catalog === "number" ? payload.id_catalog : null,
-            tanggal: selectedDate,
-            slot_makan: payload.slotName,
-            metode_input: payload.method,
-            nama_makanan: payload.name,
-            jumlah_porsi: payload.portionMultiplier,
-            basis_gram: payload.baseGram,
-            kalori_per_100g: payload.calPer100g,
-            protein_per_100g: payload.protPer100g,
-            karbo_per_100g: payload.carbPer100g,
-            lemak_per_100g: payload.fatPer100g,
-          };
+        : isQuickAddMethod
+          ? {
+              id_user: numericUserId,
+              tanggal: selectedDate,
+              slot_makan: payload.slotName,
+              nama_makanan: payload.name,
+              kalori: payload.calPer100g,
+              protein_g: payload.protPer100g,
+              karbo_g: payload.carbPer100g,
+              lemak_g: payload.fatPer100g,
+              estimasi_gram: payload.baseGram,
+              catatan_porsi: payload.customDetail,
+            }
+          : {
+              id_user: numericUserId,
+              id_catalog:
+                typeof payload.id_catalog === "number"
+                  ? payload.id_catalog
+                  : null,
+              tanggal: selectedDate,
+              slot_makan: payload.slotName,
+              metode_input: payload.method,
+              nama_makanan: payload.name,
+              jumlah_porsi: payload.portionMultiplier,
+              basis_gram: payload.baseGram,
+              kalori_per_100g: payload.calPer100g,
+              protein_per_100g: payload.protPer100g,
+              karbo_per_100g: payload.carbPer100g,
+              lemak_per_100g: payload.fatPer100g,
+            };
       const response = await axios.post(endpoint, requestBody);
+      setSyncStatus("Data tersimpan");
 
       const savedRow = response.data?.data;
       const newMealItem: MealItem = {
@@ -2459,17 +2477,22 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       });
 
       setMealsList(newMeals);
-      updateSummaryFromMeals(newMeals);
+      const updatedTotalCal = updateSummaryFromMeals(
+        newMeals,
+        apiTdeeDinamis,
+        response.data?.ringkasan_harian
+      );
+      flashTodayTotalDelta(Number(newMealItem.calories), newMealItem.name);
       window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
 
       showToast(
         "Berhasil Dicatat ke Jurnal",
-        response.data?.message ||
-          `${newMealItem.name} (${newMealItem.calories} kkal) ditambahkan ke ${payload.slotName}.`,
+        `${newMealItem.name} (+${newMealItem.calories} kkal) disimpan ke ${payload.slotName} • Today's Total: ${updatedTotalCal.toLocaleString("id-ID")} kkal.`,
         "success"
       );
       return true;
     } catch (error: any) {
+      setSyncStatus("Gagal sinkron");
       console.error("Error POST /api/food-logs:", error);
       const errMsg =
         error?.response?.data?.detail?.[0]?.msg ||
@@ -2482,10 +2505,93 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     }
   };
 
+  const handleLogRecommendedMenu = async (
+    slotName: string,
+    menu: MenuRecommendationItem,
+    cardKey: string
+  ): Promise<boolean> => {
+    setLoggingMenuKey(cardKey);
+    setSavingLoading(true);
+    try {
+      const response = await axios.post(
+        "http://127.0.0.1:8000/api/menu-recommendations/log",
+        {
+          id_user: 1,
+          tanggal: selectedDate,
+          slot_makan: slotName,
+          id_catalog: menu.catalogUuid ?? null,
+          nama_makanan: menu.title,
+          jumlah_porsi: 1,
+          berat_gram: menu.gram,
+          kalori: menu.cal,
+          protein_g: menu.prot,
+          karbohidrat_g: menu.carb,
+          lemak_g: menu.fat,
+          tdee_dinamis: apiTdeeDinamis,
+        }
+      );
+      setSyncStatus("Data tersimpan");
+
+      const savedRow = response.data?.data;
+      const newMealItem: MealItem = {
+        id_food_log: savedRow?.id_food_log,
+        name: savedRow?.nama_makanan || menu.title,
+        detail: `${menu.servingLabel} • ${Math.round(
+          savedRow?.estimasi_gram || menu.gram
+        )} g`,
+        calories: String(Math.round(savedRow?.kalori ?? menu.cal)),
+        nutrients: [
+          Number(savedRow?.protein_g ?? menu.prot),
+          Number(savedRow?.karbo_g ?? menu.carb),
+          Number(savedRow?.lemak_g ?? menu.fat),
+        ],
+      };
+
+      const targetSlotName = savedRow?.slot_makan || slotName;
+      const newMeals = mealsList.map((m) => {
+        if (m.name.toLowerCase() === String(targetSlotName).toLowerCase()) {
+          return recalculateMealSlot(m, [...m.items, newMealItem]);
+        }
+        return m;
+      });
+
+      setMealsList(newMeals);
+      updateSummaryFromMeals(newMeals, apiTdeeDinamis);
+      flashTodayTotalDelta(Number(newMealItem.calories), newMealItem.name);
+      setJustLoggedMenuKey(cardKey);
+      window.setTimeout(() => {
+        setJustLoggedMenuKey((prev) => (prev === cardKey ? null : prev));
+      }, 2500);
+
+      showToast(
+        "Berhasil Dicatat ke Jurnal",
+        response.data?.message ||
+          `${newMealItem.name} (${newMealItem.calories} kkal) disimpan ke food_log (${targetSlotName}).`,
+        "success"
+      );
+      return true;
+    } catch (error: any) {
+      setSyncStatus("Gagal sinkron");
+      console.error("Error POST /api/menu-recommendations/log:", error);
+      const errMsg =
+        error?.response?.data?.detail?.[0]?.msg ||
+        error?.response?.data?.detail ||
+        "Pastikan server FastAPI (port 8000) aktif.";
+      showToast("Gagal Menyimpan Rekomendasi", String(errMsg), "error");
+      return false;
+    } finally {
+      setLoggingMenuKey(null);
+      setSavingLoading(false);
+    }
+  };
+
   return (
     <main className="relative flex h-screen min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-[#f8faf6]">
       <aside
         aria-live="polite"
+        data-testid="toast-notification"
+        data-toast-type={toast.type}
+        data-toast-visible={toast.show ? "true" : "false"}
         className={`fixed top-6 right-8 z-50 flex items-start gap-3.5 rounded-[14px] border px-4 py-3.5 shadow-[0_8px_24px_rgba(22,118,83,0.14)] transition-all duration-300 ease-out ${
           toast.show
             ? "translate-y-0 opacity-100 scale-100"
@@ -2550,23 +2656,9 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           <span
             className={`rounded-full bg-[#f0f3ec] px-2.5 py-1 text-[11px] text-[#728078] ${semiboldClass}`}
           >
-            Data contoh
+            {syncStatus}
           </span>
-          <button
-            type="button"
-            aria-label="Notifikasi"
-            className="relative p-1 text-[#728078] hover:text-[#203d32] transition-colors"
-          >
-            <Bell className="h-[19px] w-[19px]" />
-            <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-[#167653] ring-2 ring-white" />
-          </button>
-          <div className="flex h-[33px] w-[33px] items-center justify-center rounded-[20px] bg-[#dcebb2]">
-            <span
-              className={`text-[11px] leading-[16.5px] text-[#203d32] ${boldClass}`}
-            >
-              {userInitials}
-            </span>
-          </div>
+          <MemberHeaderActions />
         </div>
       </header>
 
@@ -2671,29 +2763,76 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         </section>
 
         <section
-          className="flex w-full items-start rounded-[18px] bg-[#124b39] p-[22px] shadow-sm"
+          data-testid="todays-total-indicator"
+          className={`flex w-full flex-col gap-4 rounded-[18px] bg-[#124b39] p-[22px] shadow-sm transition-all duration-300 ${
+            lastAddedDelta ? "ring-2 ring-[#7ad39c] shadow-[0_0_0_4px_rgba(122,211,156,0.18)]" : ""
+          }`}
           aria-label="Ringkasan nutrisi"
         >
-          {[
-            ["Kalori masuk", dailySummary.totalCalories],
-            ["Protein", dailySummary.protein],
-            ["Karbohidrat", dailySummary.karbo],
-            ["Lemak", dailySummary.lemak],
-            ["Sisa energi", dailySummary.sisaEnergi],
-          ].map(([label, value]) => (
-            <div key={label} className="flex flex-1 flex-col gap-[5px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`text-[11px] leading-[16.5px] text-[#c1d4c8] ${textClass}`}
+                className={`text-xs uppercase tracking-wider text-[#c1d4c8] ${semiboldClass}`}
               >
-                {label}
+                Today&apos;s Total
               </span>
-              <strong
-                className={`text-[21px] leading-[31.5px] text-white ${textClass}`}
-              >
-                {value}
-              </strong>
+              <span className="text-[11px] text-white/60">
+                • {formattedDateShort}
+              </span>
+              {lastAddedDelta && (
+                <span
+                  data-testid="todays-total-delta"
+                  className={`inline-flex items-center gap-1 rounded-full bg-[#7ad39c]/20 px-2.5 py-0.5 text-[11px] text-[#b9f6ce] ${semiboldClass}`}
+                >
+                  +{lastAddedDelta.cal} kkal ({lastAddedDelta.name})
+                </span>
+              )}
             </div>
-          ))}
+            <span
+              data-testid="todays-total-progress-label"
+              className={`text-[11px] text-[#c1d4c8] ${semiboldClass}`}
+            >
+              {dailySummary.totalCalNum.toLocaleString("id-ID")} /{" "}
+              {dailySummary.targetCalNum.toLocaleString("id-ID")} kkal (
+              {dailySummary.progressPercent}%)
+            </span>
+          </div>
+
+          <div className="grid w-full grid-cols-2 sm:grid-cols-5 gap-4">
+            {[
+              [
+                "Kalori masuk",
+                dailySummary.totalCalories,
+                "todays-total-calories",
+              ],
+              ["Protein", dailySummary.protein, "todays-total-protein"],
+              ["Karbohidrat", dailySummary.karbo, "todays-total-karbo"],
+              ["Lemak", dailySummary.lemak, "todays-total-lemak"],
+              ["Sisa energi", dailySummary.sisaEnergi, "todays-total-sisa"],
+            ].map(([label, value, testId]) => (
+              <div key={label} className="flex flex-1 flex-col gap-[5px]">
+                <span
+                  className={`text-[11px] leading-[16.5px] text-[#c1d4c8] ${textClass}`}
+                >
+                  {label}
+                </span>
+                <strong
+                  data-testid={testId}
+                  className={`text-[21px] leading-[31.5px] text-white ${textClass}`}
+                >
+                  {value}
+                </strong>
+              </div>
+            ))}
+          </div>
+
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+            <div
+              data-testid="todays-total-progress-bar"
+              className="h-full rounded-full bg-[#7ad39c] transition-all duration-500 ease-out"
+              style={{ width: `${dailySummary.progressPercent}%` }}
+            />
+          </div>
         </section>
 
         <section className="flex w-full items-start gap-6">
@@ -2720,9 +2859,13 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           <div className="min-w-0 flex-1">
             <AddFoodPanel
               onSubmitFoodLog={handleSubmitFoodLog}
+              onLogRecommendation={handleLogRecommendedMenu}
+              loggingMenuKey={loggingMenuKey}
+              justLoggedMenuKey={justLoggedMenuKey}
               savingLoading={savingLoading}
               mealsList={mealsList}
               dailyTargetCal={apiTdeeDinamis}
+              todayTotalCalories={dailySummary.totalCalNum}
               apiMenusBySlot={apiMenusBySlot}
             />
           </div>
@@ -2785,7 +2928,11 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
                   data-testid="daftar-kartu-saran-menu"
                   className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
                 >
-                  {bottomSlotInfo.menus.map((rec) => (
+                  {bottomSlotInfo.menus.map((rec) => {
+                    const cardKey = `grid-${recommendationMeal}-${rec.title}`;
+                    const isLoggingThis = loggingMenuKey === cardKey;
+                    const isLoggedThis = justLoggedMenuKey === cardKey;
+                    return (
                     <article
                       key={`${recommendationMeal}-${rec.title}`}
                       data-testid="kartu-saran-menu"
@@ -2846,29 +2993,42 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
 
                       <button
                         type="button"
-                        disabled={savingLoading}
+                        data-testid="btn-pilih-catat-rekomendasi"
+                        aria-label={`Pilih & Catat ${rec.title} ke Jurnal (${recommendationMeal})`}
+                        disabled={savingLoading || isLoggingThis}
                         onClick={() => {
-                          handleSubmitFoodLog({
-                            slotName: recommendationMeal,
-                            method: "katalog",
-                            id_catalog: rec.id_catalog,
-                            name: rec.title,
-                            portionMultiplier: 1,
-                            baseGram: rec.gram,
-                            calPer100g: rec.cal,
-                            protPer100g: rec.prot,
-                            carbPer100g: rec.carb,
-                            fatPer100g: rec.fat,
-                            customDetail: `${rec.servingLabel} • ${rec.gram} g`,
-                          });
+                          handleLogRecommendedMenu(
+                            recommendationMeal,
+                            rec,
+                            cardKey
+                          );
                         }}
-                        className={`flex min-h-8 w-full items-center justify-center gap-1 rounded-[8px] border border-solid border-[#cfe0d5] bg-[#f8faf6] px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap text-[#167653] transition-colors hover:bg-[#eaf3e9] hover:border-[#167653]/40 disabled:opacity-60 cursor-pointer ${semiboldClass}`}
+                        className={`flex min-h-8 w-full items-center justify-center gap-1 rounded-[8px] border border-solid px-2.5 py-1.5 text-[11px] leading-4 whitespace-nowrap transition-colors disabled:opacity-60 cursor-pointer ${
+                          isLoggedThis
+                            ? "border-[#167653] bg-[#eaf3e9] text-[#125f43]"
+                            : "border-[#cfe0d5] bg-[#f8faf6] text-[#167653] hover:bg-[#eaf3e9] hover:border-[#167653]/40"
+                        } ${semiboldClass}`}
                       >
-                        <Plus className="h-3.5 w-3.5 shrink-0" />
-                        <span>Pilih &amp; catat ke {recommendationMeal}</span>
+                        {isLoggingThis ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                            <span>Menyimpan...</span>
+                          </>
+                        ) : isLoggedThis ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 shrink-0" />
+                            <span>Tercatat ke Jurnal</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="h-3.5 w-3.5 shrink-0" />
+                            <span>Pilih &amp; Catat ke Jurnal</span>
+                          </>
+                        )}
                       </button>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             );

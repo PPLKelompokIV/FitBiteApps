@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { AdministratorNavigationSection } from './AdministratorNavigationSection';
 import { AdminPageHeader } from './AdminPageHeader';
+import type { SyncStatus } from '../utils/syncStatus';
 import { AdminSummaryCards } from './AdminSummaryCards';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -86,6 +87,7 @@ const ActivitiesPage: React.FC = () => {
   const tab: TabKey = 'aktivitas';
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('Memuat data');
   const [search, setSearch] = useState('');
   const [filterKategori, setFilterKategori] = useState('semua');
   const [filterStatus, setFilterStatus] = useState('Aktif');
@@ -101,9 +103,13 @@ const ActivitiesPage: React.FC = () => {
   const fetchActivities = (): void => {
     setLoading(true);
     let list: Activity[] = SEED_ACTIVITIES;
+    let hasSavedData = false;
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) list = JSON.parse(saved) as Activity[];
+      if (saved) {
+        list = JSON.parse(saved) as Activity[];
+        hasSavedData = true;
+      }
     } catch {
       list = SEED_ACTIVITIES;
     } finally {
@@ -113,6 +119,7 @@ const ActivitiesPage: React.FC = () => {
         setCurrentItem(list[0]);
         setFormData(toForm(list[0]));
       }
+      setSyncStatus(hasSavedData ? 'Data tersimpan' : 'Belum disinkronkan');
       setLoading(false);
     }
   };
@@ -156,11 +163,13 @@ const ActivitiesPage: React.FC = () => {
     if (isAddMode) {
       const newItem: Activity = { id: Date.now(), aktif: true, ...values };
       saveActivities([...activities, newItem]);
+      setSyncStatus('Data tersimpan');
       alert('Aktivitas berhasil ditambahkan');
       handleEdit(newItem);
     } else if (currentItem) {
       const updatedItem: Activity = { ...currentItem, ...values };
       saveActivities(activities.map(a => (a.id === currentItem.id ? updatedItem : a)));
+      setSyncStatus('Data tersimpan');
       setCurrentItem(updatedItem);
       alert('Perubahan berhasil disimpan');
     }
@@ -172,6 +181,7 @@ const ActivitiesPage: React.FC = () => {
     const next = !target.aktif;
     if (!next && !confirm('Nonaktifkan aktivitas ini? Catatan lama pengguna tetap tersimpan.')) return;
     saveActivities(activities.map(a => (a.id === id ? { ...a, aktif: next } : a)));
+    setSyncStatus('Data tersimpan');
     if (currentItem?.id === id) setCurrentItem({ ...target, aktif: next });
   };
 
@@ -199,7 +209,7 @@ const ActivitiesPage: React.FC = () => {
         <AdministratorNavigationSection />
 
         <main className="flex-1 min-w-0 h-screen overflow-y-auto flex flex-col">
-          <AdminPageHeader currentPage="Aktivitas & MET" />
+          <AdminPageHeader currentPage="Aktivitas & MET" syncStatus={syncStatus} />
 
           <div className="flex flex-col gap-5 p-8">
             {/* Hero */}
