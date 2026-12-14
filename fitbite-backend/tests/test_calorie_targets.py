@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -7,7 +9,10 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.models.calorie_target import CalorieTarget
-from app.routers.calorie_targets import router
+from app.routers.calorie_targets import (
+    hitung_sasaran_kalori_dari_profil,
+    router,
+)
 from app.services.calorie_calculator import (
     hitungMifflinBMR,
     hitungSasaranKalori,
@@ -26,6 +31,58 @@ def test_hitung_tdee_uses_selected_activity_factor():
 
 def test_hitung_sasaran_kalori_applies_weight_loss_deficit():
     assert hitungSasaranKalori(1841.1, "perempuan") == 1560
+
+
+def test_profile_calorie_target_uses_birth_date_and_profile_field_names():
+    target = hitung_sasaran_kalori_dari_profil(
+        {
+            "tanggal_lahir": "2004-10-18",
+            "jenis_kelamin": " P ",
+            "tinggi_badan": 160,
+            "berat_badan": 60,
+            "tingkat_aktivitas": " Aktivitas Ringan ",
+            "tujuan_utama": " Maintain ",
+        },
+        berat_kg=None,
+        tanggal_acuan=date(2026, 10, 18),
+    )
+
+    assert target == 1830
+
+
+def test_profile_calorie_target_parses_day_first_date_and_labeled_activity():
+    target = hitung_sasaran_kalori_dari_profil(
+        {
+            "tanggal_lahir": "18/10/2004",
+            "jenis_kelamin": " Perempuan ",
+            "tinggi_badan": 160,
+            "berat_badan": 60,
+            "tingkat_aktivitas": "Ringan — aktif 1–3 hari per minggu",
+            "tujuan_utama": "Pertahankan berat badan",
+        },
+        berat_kg=None,
+        tanggal_acuan=date(2026, 10, 18),
+    )
+
+    assert target == 1830
+
+
+def test_profile_calorie_target_falls_back_to_profile_age():
+    target = hitung_sasaran_kalori_dari_profil(
+        {
+            "tanggal_lahir": "",
+            "usia": 22,
+            "jenis_kelamin": "P",
+            "tinggi_badan": 160,
+            "berat_badan": 60,
+            "tingkat_aktivitas": "Jarang beraktivitas",
+            "tujuan_utama": "naik massa otot",
+        },
+        berat_kg=None,
+        tanggal_acuan=date(2026, 10, 18),
+    )
+
+    assert target == 1750
 
 
 @pytest.mark.parametrize(
