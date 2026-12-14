@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
-import { getAuthUserInitials } from "../utils/auth";
+import {
+  getAuthUser,
+  getAuthUserInitials,
+  getNumericUserId,
+} from "../utils/auth";
 import type { SyncStatus } from "../utils/syncStatus";
 import {
   ChevronRight,
@@ -112,6 +116,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
   const [saved, setSaved] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("Belum disinkronkan");
   const [rows, setRows] = useState<Meal[]>(initialMeals);
+  const [isSaving, setIsSaving] = useState(false);
   
   // Tanggal & waktu default otomatis mengikuti hari dan jam saat ini (zona waktu lokal)
   const now = new Date();

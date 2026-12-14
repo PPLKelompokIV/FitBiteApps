@@ -1,12 +1,13 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.activity_log import ActivityLog
 from app.services.activity_recommendations import sarankanAktivitas
+from app.services.calorie_recalculation import hitung_kuota_kalori
 from app.services.hydration_target import tambahTargetAktif
 
 router = APIRouter(prefix="/api/activity-logs", tags=["Activity Log"])
@@ -62,6 +63,17 @@ class ActivityLogUpdateRequest(BaseModel):
     berat_kg: float = Field(gt=0, le=500, allow_inf_nan=False)
 
 
+class ActivityLogPatchRequest(BaseModel):
+    durasi_menit: int | None = Field(default=None, gt=0, le=360)
+    berat_kg: float | None = Field(default=None, gt=0, le=500, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def require_update_value(self):
+        if self.durasi_menit is None and self.berat_kg is None:
+            raise ValueError("Setidaknya satu nilai aktivitas harus diperbarui.")
+        return self
+
+
 def _activity_data(log: ActivityLog) -> dict:
     return {
         "id_activity_log": log.id_activity_log,
@@ -72,6 +84,29 @@ def _activity_data(log: ActivityLog) -> dict:
         "waktu_mulai": log.waktu_mulai,
         "met": log.met,
         "kalori_terbakar": log.kalori_terbakar,
+    }
+
+
+def _update_activity(
+    db: Session,
+    log: ActivityLog,
+    durasi_menit: int,
+    berat_kg: float,
+) -> dict:
+    log.durasi_menit = durasi_menit
+    log.kalori_terbakar = round(
+        log.met * 3.5 * berat_kg * durasi_menit / 200,
+        1,
+    )
+    db.commit()
+    db.refresh(log)
+    target_hidrasi = tambahTargetAktif(db, id_user=log.id_user, tanggal=log.tanggal)
+    kuota_kalori = hitung_kuota_kalori(db, id_user=log.id_user, tanggal=log.tanggal)
+    return {
+        "status": "success",
+        "data": _activity_data(log),
+        "target_hidrasi": target_hidrasi,
+        "kuota_kalori": kuota_kalori,
     }
 
 
@@ -97,10 +132,12 @@ def create_met_activity_log(
     db.commit()
     db.refresh(log)
     target_hidrasi = tambahTargetAktif(db, id_user=log.id_user, tanggal=log.tanggal)
+    kuota_kalori = hitung_kuota_kalori(db, id_user=log.id_user, tanggal=log.tanggal)
     return {
         "status": "success",
         "data": _activity_data(log),
         "target_hidrasi": target_hidrasi,
+        "kuota_kalori": kuota_kalori,
     }
 
 
@@ -114,10 +151,12 @@ def create_activity_log(
     db.commit()
     db.refresh(log)
     target_hidrasi = tambahTargetAktif(db, id_user=log.id_user, tanggal=log.tanggal)
+    kuota_kalori = hitung_kuota_kalori(db, id_user=log.id_user, tanggal=log.tanggal)
     return {
         "status": "success",
         "data": _activity_data(log),
         "target_hidrasi": target_hidrasi,
+        "kuota_kalori": kuota_kalori,
     }
 
 
@@ -156,19 +195,34 @@ def update_activity_log(
     if log is None:
         raise HTTPException(status_code=404, detail="Catatan aktivitas tidak ditemukan.")
 
-    log.durasi_menit = payload.durasi_menit
-    log.kalori_terbakar = round(
-        log.met * 3.5 * payload.berat_kg * payload.durasi_menit / 200,
-        1,
+    return _update_activity(
+        db,
+        log,
+        durasi_menit=payload.durasi_menit,
+        berat_kg=payload.berat_kg,
     )
-    db.commit()
-    db.refresh(log)
-    target_hidrasi = tambahTargetAktif(db, id_user=log.id_user, tanggal=log.tanggal)
-    return {
-        "status": "success",
-        "data": _activity_data(log),
-        "target_hidrasi": target_hidrasi,
-    }
+
+
+@router.patch("/{id_activity_log}")
+def patch_activity_log(
+    id_activity_log: int,
+    payload: ActivityLogPatchRequest,
+    db: Session = Depends(get_db),
+):
+    log = (
+        db.query(ActivityLog)
+        .filter(ActivityLog.id_activity_log == id_activity_log)
+        .first()
+    )
+    if log is None:
+        raise HTTPException(status_code=404, detail="Catatan aktivitas tidak ditemukan.")
+
+    duration = payload.durasi_menit or log.durasi_menit
+    weight = payload.berat_kg
+    if weight is None:
+        denominator = log.met * 3.5 * log.durasi_menit
+        weight = log.kalori_terbakar * 200 / denominator if denominator > 0 else 0.0
+    return _update_activity(db, log, durasi_menit=duration, berat_kg=weight)
 
 
 @router.delete("/{id_activity_log}")
@@ -185,8 +239,10 @@ def delete_activity_log(id_activity_log: int, db: Session = Depends(get_db)):
     db.delete(log)
     db.commit()
     target_hidrasi = tambahTargetAktif(db, id_user=user_id, tanggal=log_date)
+    kuota_kalori = hitung_kuota_kalori(db, id_user=user_id, tanggal=log_date)
     return {
         "status": "success",
         "message": "Catatan aktivitas berhasil dihapus.",
         "target_hidrasi": target_hidrasi,
+        "kuota_kalori": kuota_kalori,
     }
