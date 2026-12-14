@@ -33,6 +33,18 @@ import {
   getCurrentBodyWeight,
   getCurrentWaterTarget,
 } from "../utils/healthProfile";
+import { getWibTodayKey } from "../utils/date";
+
+const hasBodyCheckForToday = () => {
+  const score = Number(localStorage.getItem("fitbite_energy_level"));
+  return (
+    localStorage.getItem("fitbite_bodycheck_date") === getWibTodayKey() &&
+    Boolean(localStorage.getItem("fitbite_bodycheck_time")) &&
+    Number.isInteger(score) &&
+    score >= 1 &&
+    score <= 5
+  );
+};
 
 const recommendations = [
   {
@@ -181,6 +193,9 @@ export const DashboardHariIni = () => {
       ? savedScore
       : 4;
   });
+  const [hasTodayBodyCheck, setHasTodayBodyCheck] = useState(
+    hasBodyCheckForToday,
+  );
   const [activityRecommendation, setActivityRecommendation] = useState(null);
   const [activityRecommendationError, setActivityRecommendationError] =
     useState("");
@@ -263,8 +278,17 @@ export const DashboardHariIni = () => {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    setActivityRecommendationLoading(true);
     setActivityRecommendationError("");
+    if (!hasTodayBodyCheck) {
+      setActivityRecommendation(null);
+      setActivityRecommendationLoading(false);
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+
+    setActivityRecommendationLoading(true);
 
     const loadActivityRecommendation = async () => {
       try {
@@ -315,7 +339,7 @@ export const DashboardHariIni = () => {
       active = false;
       controller.abort();
     };
-  }, [energyScore, activityRecommendationRetry]);
+  }, [energyScore, hasTodayBodyCheck, activityRecommendationRetry]);
 
   const loadDashboardData = useCallback(async () => {
     setIsLoadingDashboard(true);
@@ -581,7 +605,7 @@ export const DashboardHariIni = () => {
   const waterPercent = Math.min(100, hitungPersen(water, waterTarget));
   const remainingWater = hitungSisaAir(waterTarget, water);
 
-  const openSuggestedActivity = (targetId) => {
+  const openSuggestedActivity = () => {
     if (!activityRecommendation) return;
 
     const params = new URLSearchParams({
@@ -589,7 +613,7 @@ export const DashboardHariIni = () => {
       durasi: "20",
       met: String(activityRecommendation.nilai_met),
     });
-    navigate(`/aktivitas-hidrasi?${params.toString()}#${targetId}`);
+    navigate(`/aktivitas-hidrasi?${params.toString()}#catat-aktivitas`);
   };
 
   // Menambah asupan air dan menyinkronkannya ke backend & localStorage
@@ -1319,13 +1343,32 @@ export const DashboardHariIni = () => {
                 </div>
               </div>
               <span className="w-fit rounded-full bg-white/80 px-3 py-1 text-[10px] font-semibold text-[#167653]">
-                {activityRecommendation
+                {!hasTodayBodyCheck
+                  ? "Menunggu Morning Check-in"
+                  : activityRecommendation
                   ? `Kategori ${activityRecommendation.kategori_disarankan}`
                   : "Opsional, sesuaikan kondisi tubuh"}
               </span>
             </div>
 
-            {activityRecommendationLoading ? (
+            {!hasTodayBodyCheck ? (
+              <div
+                role="status"
+                className="flex flex-col justify-between gap-3 rounded-xl bg-white p-4 text-xs text-[#728078] sm:flex-row sm:items-center"
+              >
+                <span>
+                  Isi Morning Check-in terlebih dahulu untuk mendapatkan saran
+                  latihan yang sesuai kondisi tubuh.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate("/bodycheckpagi")}
+                  className="shrink-0 font-semibold text-[#167653] underline underline-offset-2"
+                >
+                  Isi Morning Check-in
+                </button>
+              </div>
+            ) : activityRecommendationLoading ? (
               <p
                 role="status"
                 className="rounded-xl bg-white p-4 text-xs text-[#728078]"
@@ -1380,7 +1423,7 @@ export const DashboardHariIni = () => {
                 <div className="flex shrink-0 flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => openSuggestedActivity("saran-latihan")}
+                    onClick={openSuggestedActivity}
                     className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] bg-[#167653] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#126244]"
                   >
                     <Play size={15} />
@@ -1388,7 +1431,7 @@ export const DashboardHariIni = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => openSuggestedActivity("catat-aktivitas")}
+                    onClick={openSuggestedActivity}
                     className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] border border-[#e1e7df] bg-white px-4 py-2 text-xs font-semibold text-[#167653] transition hover:bg-[#f5f8f3]"
                   >
                     <Plus size={15} />

@@ -164,6 +164,17 @@ export const BodyCheckPagi = (): ReactElement => {
       if (selectedDate === today) {
         setCurrentBodyWeight(parsedWeight);
         setCurrentWaterTarget(resData.overview.water_ml);
+        const savedAt = new Intl.DateTimeFormat("id-ID", {
+          timeZone: "Asia/Jakarta",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        }).format(new Date());
+        localStorage.setItem("fitbite_energy_level", String(energyLevel));
+        localStorage.setItem("fitbite_bodycheck_time", savedAt);
+        localStorage.setItem("fitbite_bodycheck_date", selectedDate);
+        localStorage.setItem("fitbite_sleep_duration", String(parsedSleep));
+        localStorage.setItem("fitbite_sleep_quality", sleepQuality);
       }
       let updatedCalorieTarget = calorieTarget;
       try {
