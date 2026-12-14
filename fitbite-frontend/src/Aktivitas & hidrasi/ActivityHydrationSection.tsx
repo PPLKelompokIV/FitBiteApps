@@ -50,6 +50,34 @@ type SavedActivity = {
 const BONUS_AIR_PER_30_MENIT_ML = 400;
 const MET_INTENS_MINIMAL = 6;
 const DURASI_INTENS_MINIMAL_MENIT = 30;
+const ACTIVITY_UPDATE_STORAGE_KEY = "fitbite:last-activity-update";
+
+const publishActivityUpdate = (
+  idUser: number,
+  tanggal: string,
+  action: "created" | "updated" | "deleted",
+  previousCaloriesBurned: number,
+  quota: Record<string, number> | undefined
+) => {
+  const totalCaloriesBurned = Number(quota?.kalori_terbakar ?? 0);
+  const detail = {
+    id_user: idUser,
+    tanggal,
+    action,
+    delta_kalori_terbakar: totalCaloriesBurned - previousCaloriesBurned,
+    kuota_kalori: quota ?? null,
+    updated_at: new Date().toISOString(),
+  };
+
+  try {
+    sessionStorage.setItem(ACTIVITY_UPDATE_STORAGE_KEY, JSON.stringify(detail));
+  } catch (error) {
+    console.error("Gagal menyimpan ringkasan perubahan kuota kalori.", error);
+  }
+  window.dispatchEvent(
+    new CustomEvent("fitbite:activity-updated", { detail })
+  );
+};
 
 const hitungBonusAirAktivitas = (met: number, durasiMenit: number): number => {
   if (
@@ -641,6 +669,10 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       }
 
       const nextActivities = sortActivityHistory([...activityHistory, activity]);
+      const previousCaloriesBurned = activityHistory.reduce(
+        (total, item) => total + item.kalori_terbakar,
+        0
+      );
       const nextBonus = nextActivities.reduce(
         (total, item) =>
           total + hitungBonusAirAktivitas(item.met, item.durasi_menit),
@@ -648,6 +680,13 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       );
       setActivityHistory(nextActivities);
       setSaved(true);
+      publishActivityUpdate(
+        numericUserId,
+        activity.tanggal,
+        "created",
+        previousCaloriesBurned,
+        body?.kuota_kalori
+      );
       if (selectedDate === today) {
         syncHydrationTargetStorage(
           body?.target_hidrasi,
@@ -710,12 +749,23 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       const nextActivities = activityHistory.filter(
         (item) => item.id_activity_log !== id
       );
+      const previousCaloriesBurned = activityHistory.reduce(
+        (total, item) => total + item.kalori_terbakar,
+        0
+      );
       const nextBonus = nextActivities.reduce(
         (total, item) =>
           total + hitungBonusAirAktivitas(item.met, item.durasi_menit),
         0
       );
       setActivityHistory(nextActivities);
+      publishActivityUpdate(
+        numericUserId,
+        activity?.tanggal ?? selectedDate,
+        "deleted",
+        previousCaloriesBurned,
+        body?.kuota_kalori
+      );
       if (selectedDate === today) {
         syncHydrationTargetStorage(
           body?.target_hidrasi,
@@ -796,6 +846,10 @@ export const ActivityAndHydrationSection = (): ReactElement => {
       }
 
       const updatedItem: SavedActivity = body.data;
+      const previousCaloriesBurned = activityHistory.reduce(
+        (total, item) => total + item.kalori_terbakar,
+        0
+      );
       const nextActivities = sortActivityHistory(
         activityHistory.map((activity) =>
           activity.id_activity_log === updatedItem.id_activity_log
@@ -809,6 +863,13 @@ export const ActivityAndHydrationSection = (): ReactElement => {
         0
       );
       setActivityHistory(nextActivities);
+      publishActivityUpdate(
+        numericUserId,
+        updatedItem.tanggal,
+        "updated",
+        previousCaloriesBurned,
+        body?.kuota_kalori
+      );
       if (selectedDate === today) {
         syncHydrationTargetStorage(
           body?.target_hidrasi,
