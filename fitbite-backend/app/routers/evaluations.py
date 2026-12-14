@@ -1,21 +1,32 @@
 import asyncio
 import json
+import logging
 from datetime import date, datetime, timezone, timedelta
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+import psycopg2
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, get_db
 from app.models.activity_log import ActivityLog
+from app.models.body_weight_log import BodyWeightLog
+from app.models.calorie_target import CalorieTarget
 from app.models.daily_evaluation import DailyEvaluation
 from app.models.food_log import FoodLog
+from app.models.health_profile import HealthProfile
 from app.models.notification import Notification
 from app.models.water_log import WaterLog
+from app.routers.calorie_targets import hitung_sasaran_kalori_dari_profil
+from app.services.calorie_recalculation import hitung_kuota_kalori
+from app.services.health_profile_store import load_health_profile
 from app.services.hydration_target import (
+    DEFAULT_TARGET_DASAR_ML,
     hitung_penambahan_cairan,
     tambahTargetAktif,
 )
+from app.services.postgres import get_pg_connection
 
 router = APIRouter(prefix="/api/evaluations", tags=["Daily Evaluation (FIT-59/FIT-60)"])
 
@@ -30,6 +41,7 @@ _last_scheduler_run: dict[str, Optional[str]] = {
 EMPTY_LOG_MESSAGE = (
     "Data hari ini belum lengkap. Silakan catat konsumsi makanan dan aktivitas Anda untuk evaluasi akurat"
 )
+logger = logging.getLogger(__name__)
 
 
 def get_wib_now() -> datetime:
@@ -81,6 +93,143 @@ def _ambil_agregasi_log_harian(db: Session, id_user: int, target_date: date) -> 
         "aktual_air": sum(log.jumlah_ml for log in water_logs),
         "jumlah_log_air": len(water_logs),
     }
+
+
+def _safe_first(db: Session, query, table_name: str):
+    try:
+        return query.first()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.warning(
+            "Tidak dapat membaca tabel opsional %s saat menentukan target evaluasi.",
+            table_name,
+            exc_info=True,
+        )
+        return None
+
+
+def _nilai_profil(profile, field: str):
+    if isinstance(profile, dict):
+        return profile.get(field)
+    return getattr(profile, field, None)
+
+
+def _ambil_target_energi_dan_berat(
+    db: Session,
+    id_user: int,
+    target_date: date,
+) -> tuple[float, float | None]:
+    latest_calorie_target = _safe_first(
+        db,
+        db.query(CalorieTarget)
+        .filter(CalorieTarget.id_user == str(id_user))
+        .order_by(
+            CalorieTarget.tanggal_dibuat.desc(),
+            CalorieTarget.id_calorie_target.desc(),
+        ),
+        CalorieTarget.__tablename__,
+    )
+    profile = _safe_first(
+        db,
+        db.query(HealthProfile).filter(HealthProfile.id_user == str(id_user)),
+        HealthProfile.__tablename__,
+    )
+    body_weight = _safe_first(
+        db,
+        db.query(BodyWeightLog)
+        .filter(
+            BodyWeightLog.id_user == id_user,
+            BodyWeightLog.tanggal <= target_date,
+        )
+        .order_by(
+            BodyWeightLog.tanggal.desc(),
+            BodyWeightLog.created_at.desc(),
+            BodyWeightLog.id_body_weight_log.desc(),
+        ),
+        BodyWeightLog.__tablename__,
+    )
+
+    berat_kg = (
+        float(body_weight.berat_kg)
+        if body_weight is not None and body_weight.berat_kg > 0
+        else None
+    )
+    if berat_kg is None:
+        profile_weight = _nilai_profil(profile, "berat_badan_awal_kg")
+        if profile_weight:
+            berat_kg = float(profile_weight)
+
+    try:
+        kuota_kalori = hitung_kuota_kalori(
+            db,
+            id_user=id_user,
+            tanggal=target_date,
+            target_kalori_default=1700.0,
+        )
+        target_energi_dasar = float(kuota_kalori["sasaran_kalori"])
+    except SQLAlchemyError:
+        db.rollback()
+        logger.warning(
+            "Tidak dapat membaca kuota kalori user %s; menggunakan target default.",
+            id_user,
+            exc_info=True,
+        )
+        target_energi_dasar = 1700.0
+
+    if latest_calorie_target is None:
+        try:
+            profile_target = hitung_sasaran_kalori_dari_profil(
+                profile,
+                berat_kg,
+                target_date,
+            )
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            logger.warning(
+                "Data profil tidak valid untuk menghitung target user %s.",
+                id_user,
+                exc_info=True,
+            )
+            profile_target = None
+
+        if (
+            profile_target is None
+            and db.get_bind().dialect.name == "postgresql"
+        ):
+            try:
+                profile = load_health_profile(
+                    str(id_user),
+                    connection_factory=get_pg_connection,
+                    db=db,
+                )
+                if berat_kg is None:
+                    profile_weight = _nilai_profil(profile, "berat_badan_awal_kg")
+                    if profile_weight:
+                        berat_kg = float(profile_weight)
+                profile_target = hitung_sasaran_kalori_dari_profil(
+                    profile,
+                    berat_kg,
+                    target_date,
+                )
+            except (
+                AttributeError,
+                psycopg2.Error,
+                SQLAlchemyError,
+                TypeError,
+                ValueError,
+                OverflowError,
+            ):
+                db.rollback()
+                logger.warning(
+                    "Pencarian profil kalori gagal untuk user %s; menggunakan target kuota.",
+                    id_user,
+                    exc_info=True,
+                )
+                profile_target = None
+
+        if profile_target is not None:
+            target_energi_dasar = float(profile_target)
+
+    return target_energi_dasar, berat_kg
 
 
 def _tentukan_badge_dan_judul_energi(
@@ -280,8 +429,8 @@ def _format_evaluation_response(record: DailyEvaluation) -> dict:
         "ringkasan_tabel": [
             {
                 "komponen": "Energi",
-                "target": f"{int(record.target_energi):,}".replace(",", ".") + " kkal",
-                "aktual": f"{int(record.aktual_energi):,}".replace(",", ".") + " kkal",
+                "target": f"{_format_kcal(record.target_energi)} kkal",
+                "aktual": f"{_format_kcal(record.aktual_energi)} kkal",
                 "ringkasan": (
                     "Belum ada log"
                     if is_log_kosong
@@ -336,6 +485,13 @@ def _format_evaluation_response(record: DailyEvaluation) -> dict:
     }
 
 
+def _format_kcal(value: float) -> str:
+    rounded = round(float(value), 1)
+    if rounded.is_integer():
+        return f"{int(rounded):,}".replace(",", ".")
+    return f"{rounded:,.1f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
 def evaluasiMalam(
     db: Session,
     id_user: int = 1,
@@ -357,13 +513,25 @@ def evaluasiMalam(
     overrides = overrides or {}
 
     agregasi = _ambil_agregasi_log_harian(db, id_user, eval_date)
-    hidrasi_dinamis = tambahTargetAktif(db, id_user=id_user, tanggal=eval_date)
+    target_energi_profil, berat_kg = _ambil_target_energi_dan_berat(
+        db,
+        id_user=id_user,
+        target_date=eval_date,
+    )
+    target_air_dasar = (
+        round(35 * berat_kg) if berat_kg is not None else DEFAULT_TARGET_DASAR_ML
+    )
+    hidrasi_dinamis = tambahTargetAktif(
+        db,
+        id_user=id_user,
+        tanggal=eval_date,
+        target_dasar_ml=target_air_dasar,
+    )
 
-    # Target dasar harian (mendukung override target_energi misal 2000 kkal untuk TC-PBI13-002/003/004)
     target_energi_dasar = (
         float(overrides["target_energi"])
         if overrides.get("target_energi") is not None
-        else 1700.0
+        else target_energi_profil
     )
     target_protein = 100.0
     target_karbo = 190.0
@@ -377,11 +545,7 @@ def evaluasiMalam(
     )
     bonus_air_olahraga = float(hidrasi_dinamis["penambahan_cairan_ml"])
 
-    target_energi = (
-        float(overrides["target_energi"])
-        if overrides.get("target_energi") is not None
-        else (target_energi_dasar + kalori_olahraga)
-    )
+    target_energi = target_energi_dasar + kalori_olahraga
     target_air = float(hidrasi_dinamis["target_dinamis"])
 
     aktual_energi = (
