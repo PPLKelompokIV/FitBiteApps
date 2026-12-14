@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 _ENERGY_ACTIVITY_CATEGORIES = {
     1: "Ringan",
     2: "Ringan",
-    3: "Ringan",
+    3: "Sedang",
     4: "Sedang",
     5: "Berat",
 }
@@ -16,12 +16,19 @@ def sarankanAktivitas(db: Session, skor_energi: int) -> dict[str, object]:
     if kategori is None:
         raise ValueError("Skor energi harus berada di antara 1 dan 5.")
 
+    intensity_filter = ""
+    if skor_energi == 3:
+        intensity_filter = "AND nilai_met <= 4.0"
+    elif skor_energi == 4:
+        intensity_filter = "AND nilai_met > 4.0"
+
     rows = db.execute(
         text(
-            """
+            f"""
             SELECT id_aktivitas, nama_aktivitas, kategori, nilai_met, deskripsi
             FROM aktivitas_katalog
             WHERE kategori = :kategori
+            {intensity_filter}
             ORDER BY nilai_met, nama_aktivitas
             """
         ),

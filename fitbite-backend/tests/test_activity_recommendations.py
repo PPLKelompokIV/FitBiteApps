@@ -40,6 +40,7 @@ def api():
                 VALUES
                     ('light-1', 'Jalan santai', 'Ringan', 3.0, 'Jalan ringan'),
                     ('moderate-1', 'Jalan cepat', 'Sedang', 4.5, 'Jalan stabil'),
+                    ('moderate-light-1', 'Senam Aerobik Ringan 30 menit', 'Sedang', 3.5, 'Aerobik ringan'),
                     ('vigorous-1', 'Jogging', 'Berat', 7.0, 'Lari santai')
                 """
             )
@@ -65,7 +66,7 @@ def api():
 
 @pytest.mark.parametrize(
     ("score", "expected_category"),
-    [(1, "Ringan"), (2, "Ringan"), (3, "Ringan"), (4, "Sedang"), (5, "Berat")],
+    [(1, "Ringan"), (2, "Ringan"), (3, "Sedang"), (4, "Sedang"), (5, "Berat")],
 )
 def test_recommendations_match_energy_score_to_catalog_category(
     api, score, expected_category
@@ -84,6 +85,24 @@ def test_recommendations_match_energy_score_to_catalog_category(
         activity["kategori"] == expected_category
         for activity in data["aktivitas"]
     )
+
+
+def test_score_three_and_four_recommend_different_moderate_activities(api):
+    score_three = api.get(
+        "/api/activities/recommendations",
+        params={"skor_energi": 3},
+    ).json()["data"]
+    score_four = api.get(
+        "/api/activities/recommendations",
+        params={"skor_energi": 4},
+    ).json()["data"]
+
+    assert score_three["kategori_disarankan"] == "Sedang"
+    assert score_four["kategori_disarankan"] == "Sedang"
+    assert score_three["aktivitas"][0]["nama_aktivitas"] == (
+        "Senam Aerobik Ringan 30 menit"
+    )
+    assert score_four["aktivitas"][0]["nama_aktivitas"] == "Jalan cepat"
 
 
 @pytest.mark.parametrize("score", [0, 6])

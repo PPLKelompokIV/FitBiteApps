@@ -17,6 +17,13 @@ _DEFAULT_ACTIVITIES = (
         "Brisk walking dengan detak jantung stabil",
     ),
     (
+        "b0000001-0000-0000-0000-000000000010",
+        "Senam Aerobik Ringan 30 menit",
+        "Sedang",
+        3.5,
+        "Gerakan aerobik berdampak rendah dengan tempo nyaman",
+    ),
+    (
         "b0000001-0000-0000-0000-000000000009",
         "Lari Santai / Jogging (8 km/jam)",
         "Berat",
