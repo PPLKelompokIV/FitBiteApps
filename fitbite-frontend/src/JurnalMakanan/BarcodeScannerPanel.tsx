@@ -203,6 +203,11 @@ export function BarcodeScannerPanel({
     }
 
     setIsStartingCamera(true);
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() =>
+        window.requestAnimationFrame(() => resolve())
+      )
+    );
     try {
       const instance = new Html5Qrcode(READER_ELEMENT_ID, {
         formatsToSupport: BARCODE_FORMATS,
@@ -326,9 +331,13 @@ export function BarcodeScannerPanel({
         <div className="flex w-full flex-col items-center justify-center rounded-[10px] border-2 border-dashed border-[#167653]/40 bg-white/80 px-4 py-5 text-center overflow-hidden">
           <div
             id={READER_ELEMENT_ID}
-            className={isCameraActive ? "w-full max-w-[360px]" : "hidden"}
+            className={
+              isCameraActive || isStartingCamera
+                ? "w-full max-w-[360px] min-h-[240px] [&_video]:w-full [&_video]:rounded-lg [&_video]:object-cover"
+                : "hidden"
+            }
           />
-          {!isCameraActive && (
+          {!isCameraActive && !isStartingCamera && (
             <p className="text-[11px] leading-[16.5px] text-[#728078]">
               Posisikan barcode tegak lurus di dalam kotak pemindai dan pastikan
               cahaya cukup.
