@@ -93,6 +93,11 @@ export function BarcodeScannerPanel({
   const [isCameraActive, setIsCameraActive] = useState(false);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const scanCandidateRef = useRef<{ code: string; count: number; at: number }>({
+    code: "",
+    count: 0,
+    at: 0,
+  });
   const lastDecodedRef = useRef<{ code: string; at: number }>({
     code: "",
     at: 0,
@@ -203,6 +208,7 @@ export function BarcodeScannerPanel({
     }
 
     setIsStartingCamera(true);
+    scanCandidateRef.current = { code: "", count: 0, at: 0 };
     await new Promise<void>((resolve) =>
       window.requestAnimationFrame(() =>
         window.requestAnimationFrame(() => resolve())
@@ -211,18 +217,41 @@ export function BarcodeScannerPanel({
     try {
       const instance = new Html5Qrcode(READER_ELEMENT_ID, {
         formatsToSupport: BARCODE_FORMATS,
+        useBarCodeDetectorIfSupported: true,
+        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
         verbose: false,
       });
       scannerRef.current = instance;
 
+      const qrbox = (viewfinderWidth: number, viewfinderHeight: number) => ({
+        width: Math.max(200, Math.min(320, Math.floor(viewfinderWidth * 0.85))),
+        height: Math.max(100, Math.min(150, Math.floor(viewfinderHeight * 0.55))),
+      });
+
       const scanConfig = {
-        fps: 10,
-        qrbox: { width: 250, height: 120 },
+        fps: 20,
+        disableFlip: true,
+        qrbox,
+        videoConstraints: {
+          facingMode: "environment",
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
       };
 
       const onDecoded = (decodedText: string) => {
         const cleaned = decodedText.trim();
         const now = Date.now();
+        const candidate = scanCandidateRef.current;
+        if (candidate.code === cleaned && now - candidate.at < 1500) {
+          candidate.count += 1;
+          candidate.at = now;
+        } else {
+          scanCandidateRef.current = { code: cleaned, count: 1, at: now };
+        }
+        if (scanCandidateRef.current.count < 2) {
+          return;
+        }
         if (
           cleaned === lastDecodedRef.current.code &&
           now - lastDecodedRef.current.at < 2000
@@ -251,7 +280,12 @@ export function BarcodeScannerPanel({
         if (!cameras.length) {
           throw new Error("Kamera tidak ditemukan");
         }
-        await instance.start(cameras[0].id, scanConfig, onDecoded, onScanError);
+        await instance.start(
+          cameras[0].id,
+          { fps: 20, disableFlip: true, qrbox },
+          onDecoded,
+          onScanError
+        );
       }
 
       setIsCameraActive(true);
