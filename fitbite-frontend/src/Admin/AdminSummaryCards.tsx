@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { getAuthToken } from "../utils/auth";
 
 export interface AdminAccountStats {
   total: number;
@@ -10,6 +11,16 @@ export interface AdminAccountStats {
 interface AdminSummaryCardsProps {
   accountStats?: AdminAccountStats;
 }
+
+interface AdminUsersSummaryResponse {
+  summary: {
+    total_users: number;
+    active_users: number;
+    inactive_users: number;
+  };
+}
+
+const API_BASE = "http://127.0.0.1:8000";
 
 const Svg: React.FC<{ size?: number; sw?: number; children: React.ReactNode }> = ({
   size = 18,
@@ -75,8 +86,71 @@ export const AdminSummaryCards: React.FC<AdminSummaryCardsProps> = ({
   accountStats,
 }) => {
   const { pathname } = useLocation();
+  const [fetchedAccountStats, setFetchedAccountStats] =
+    useState<AdminAccountStats | null>(null);
+  const [accountStatsError, setAccountStatsError] = useState<string | null>(null);
+  const [isLoadingAccountStats, setIsLoadingAccountStats] = useState(!accountStats);
   const highlightedLabel = highlightByPath[pathname] ?? defaultHighlight;
 
+  useEffect(() => {
+    if (accountStats) return;
+
+    const token = getAuthToken();
+    if (!token) {
+      setAccountStatsError("Sesi administrator tidak ditemukan.");
+      setIsLoadingAccountStats(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const fetchAccountStats = async (): Promise<void> => {
+      try {
+        const response = await fetch(
+          `${API_BASE}/api/admin/users?page=1&limit=1&status=all`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          }
+        );
+        const payload = (await response.json()) as AdminUsersSummaryResponse & {
+          detail?: string;
+        };
+        if (!response.ok) {
+          throw new Error(payload.detail || "Gagal memuat ringkasan akun.");
+        }
+
+        const { total_users, active_users, inactive_users } = payload.summary;
+        if (
+          !Number.isFinite(total_users) ||
+          !Number.isFinite(active_users) ||
+          !Number.isFinite(inactive_users)
+        ) {
+          throw new Error("Ringkasan akun dari server tidak valid.");
+        }
+
+        setFetchedAccountStats({
+          total: total_users,
+          active: active_users,
+          inactive: inactive_users,
+        });
+        setAccountStatsError(null);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setAccountStatsError(
+          error instanceof Error ? error.message : "Gagal memuat ringkasan akun."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingAccountStats(false);
+        }
+      }
+    };
+
+    void fetchAccountStats();
+    return () => controller.abort();
+  }, [accountStats]);
+
+  const displayedAccountStats = accountStats ?? fetchedAccountStats;
   const metrics = [
     {
       label: "Makanan dalam katalog",
@@ -98,10 +172,10 @@ export const AdminSummaryCards: React.FC<AdminSummaryCardsProps> = ({
     },
     {
       label: "Akun pengguna",
-      value: accountStats ? String(accountStats.total) : "248",
-      sub: accountStats
-        ? `${accountStats.active} aktif • ${accountStats.inactive} nonaktif`
-        : "240 aktif • 8 nonaktif",
+      value: displayedAccountStats ? String(displayedAccountStats.total) : "—",
+      sub: displayedAccountStats
+        ? `${displayedAccountStats.active} aktif • ${displayedAccountStats.inactive} nonaktif`
+        : accountStatsError ?? (isLoadingAccountStats ? "Memuat data akun..." : "Data akun tidak tersedia."),
       icon: "users",
     },
   ];
