@@ -28,6 +28,7 @@ def sarankanAktivitas(db: Session, skor_energi: int) -> dict[str, object]:
             SELECT id_aktivitas, nama_aktivitas, kategori, nilai_met, deskripsi
             FROM aktivitas_katalog
             WHERE kategori = :kategori
+              AND aktif = TRUE
             {intensity_filter}
             ORDER BY nilai_met, nama_aktivitas
             """

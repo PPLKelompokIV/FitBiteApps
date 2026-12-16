@@ -8,8 +8,25 @@ export interface AdminAccountStats {
   inactive: number;
 }
 
+export interface AdminFoodStats {
+  total: number;
+  active: number;
+  inactive: number;
+  verified: number;
+  pending: number;
+}
+
+export interface AdminActivityStats {
+  total: number;
+  active: number;
+  inactive: number;
+  categories: number;
+}
+
 interface AdminSummaryCardsProps {
   accountStats?: AdminAccountStats;
+  foodStats?: AdminFoodStats;
+  activityStats?: AdminActivityStats;
 }
 
 interface AdminUsersSummaryResponse {
@@ -20,7 +37,22 @@ interface AdminUsersSummaryResponse {
   };
 }
 
-const API_BASE = "http://127.0.0.1:8000";
+interface AdminCatalogResponse<T> {
+  data: T[];
+  detail?: string;
+}
+
+interface AdminFoodRecord {
+  aktif: boolean;
+  verifikasi: "Terverifikasi" | "Perlu tinjau";
+}
+
+interface AdminActivityRecord {
+  aktif: boolean;
+  kategori: string;
+}
+
+const API_BASE = "http://localhost:8000";
 
 const Svg: React.FC<{ size?: number; sw?: number; children: React.ReactNode }> = ({
   size = 18,
@@ -84,12 +116,22 @@ const defaultHighlight = "Referensi terverifikasi";
 
 export const AdminSummaryCards: React.FC<AdminSummaryCardsProps> = ({
   accountStats,
+  foodStats,
+  activityStats,
 }) => {
   const { pathname } = useLocation();
   const [fetchedAccountStats, setFetchedAccountStats] =
     useState<AdminAccountStats | null>(null);
   const [accountStatsError, setAccountStatsError] = useState<string | null>(null);
   const [isLoadingAccountStats, setIsLoadingAccountStats] = useState(!accountStats);
+  const [fetchedFoodStats, setFetchedFoodStats] = useState<AdminFoodStats | null>(null);
+  const [foodStatsError, setFoodStatsError] = useState<string | null>(null);
+  const [isLoadingFoodStats, setIsLoadingFoodStats] = useState(!foodStats);
+  const [fetchedActivityStats, setFetchedActivityStats] =
+    useState<AdminActivityStats | null>(null);
+  const [activityStatsError, setActivityStatsError] = useState<string | null>(null);
+  const [isLoadingActivityStats, setIsLoadingActivityStats] =
+    useState(!activityStats);
   const highlightedLabel = highlightByPath[pathname] ?? defaultHighlight;
 
   useEffect(() => {
@@ -150,24 +192,131 @@ export const AdminSummaryCards: React.FC<AdminSummaryCardsProps> = ({
     return () => controller.abort();
   }, [accountStats]);
 
+  useEffect(() => {
+    if (foodStats) return;
+
+    const token = getAuthToken();
+    if (!token) {
+      setFoodStatsError("Sesi administrator tidak ditemukan.");
+      setIsLoadingFoodStats(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const fetchFoodStats = async (): Promise<void> => {
+      try {
+        const response = await fetch(`${API_BASE}/api/admin/foods`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        const payload = (await response.json()) as AdminCatalogResponse<AdminFoodRecord>;
+        if (!response.ok) {
+          throw new Error(payload.detail || "Gagal memuat ringkasan katalog makanan.");
+        }
+        if (!Array.isArray(payload.data)) {
+          throw new Error("Data katalog makanan dari server tidak valid.");
+        }
+
+        const verified = payload.data.filter(
+          (food) => food.verifikasi === "Terverifikasi"
+        ).length;
+        setFetchedFoodStats({
+          total: payload.data.length,
+          active: payload.data.filter((food) => food.aktif).length,
+          inactive: payload.data.filter((food) => !food.aktif).length,
+          verified,
+          pending: payload.data.length - verified,
+        });
+        setFoodStatsError(null);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setFoodStatsError(
+          error instanceof Error ? error.message : "Gagal memuat katalog makanan."
+        );
+      } finally {
+        if (!controller.signal.aborted) setIsLoadingFoodStats(false);
+      }
+    };
+
+    void fetchFoodStats();
+    return () => controller.abort();
+  }, [foodStats]);
+
+  useEffect(() => {
+    if (activityStats) return;
+
+    const token = getAuthToken();
+    if (!token) {
+      setActivityStatsError("Sesi administrator tidak ditemukan.");
+      setIsLoadingActivityStats(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const fetchActivityStats = async (): Promise<void> => {
+      try {
+        const response = await fetch(`${API_BASE}/api/admin/activities`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        const payload = (await response.json()) as AdminCatalogResponse<AdminActivityRecord>;
+        if (!response.ok) {
+          throw new Error(payload.detail || "Gagal memuat ringkasan aktivitas.");
+        }
+        if (!Array.isArray(payload.data)) {
+          throw new Error("Data aktivitas dari server tidak valid.");
+        }
+
+        setFetchedActivityStats({
+          total: payload.data.length,
+          active: payload.data.filter((activity) => activity.aktif).length,
+          inactive: payload.data.filter((activity) => !activity.aktif).length,
+          categories: new Set(payload.data.map((activity) => activity.kategori)).size,
+        });
+        setActivityStatsError(null);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setActivityStatsError(
+          error instanceof Error ? error.message : "Gagal memuat katalog aktivitas."
+        );
+      } finally {
+        if (!controller.signal.aborted) setIsLoadingActivityStats(false);
+      }
+    };
+
+    void fetchActivityStats();
+    return () => controller.abort();
+  }, [activityStats]);
+
   const displayedAccountStats = accountStats ?? fetchedAccountStats;
+  const displayedFoodStats = foodStats ?? fetchedFoodStats;
+  const displayedActivityStats = activityStats ?? fetchedActivityStats;
   const metrics = [
     {
       label: "Makanan dalam katalog",
-      value: "126",
-      sub: "118 aktif • 8 nonaktif",
+      value: displayedFoodStats ? String(displayedFoodStats.total) : "—",
+      sub: displayedFoodStats
+        ? `${displayedFoodStats.active} aktif • ${displayedFoodStats.inactive} nonaktif`
+        : foodStatsError ??
+          (isLoadingFoodStats ? "Memuat katalog makanan..." : "Data katalog tidak tersedia."),
       icon: "fork",
     },
     {
       label: "Referensi terverifikasi",
-      value: "112",
-      sub: "14 menunggu tinjauan",
+      value: displayedFoodStats ? String(displayedFoodStats.verified) : "—",
+      sub: displayedFoodStats
+        ? `${displayedFoodStats.pending} menunggu tinjauan`
+        : foodStatsError ??
+          (isLoadingFoodStats ? "Memuat status verifikasi..." : "Data katalog tidak tersedia."),
       icon: "check",
     },
     {
       label: "Aktivitas & MET",
-      value: "18",
-      sub: "6 kategori aktivitas utama",
+      value: displayedActivityStats ? String(displayedActivityStats.total) : "—",
+      sub: displayedActivityStats
+        ? `${displayedActivityStats.categories} kategori • ${displayedActivityStats.active} aktif • ${displayedActivityStats.inactive} nonaktif`
+        : activityStatsError ??
+          (isLoadingActivityStats ? "Memuat katalog aktivitas..." : "Data aktivitas tidak tersedia."),
       icon: "activity",
     },
     {

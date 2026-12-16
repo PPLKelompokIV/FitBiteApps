@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { AdministratorNavigationSection } from './AdministratorNavigationSection';
 import { AdminPageHeader } from './AdminPageHeader';
 import type { SyncStatus } from '../utils/syncStatus';
-import { AdminSummaryCards } from './AdminSummaryCards';
+import { AdminSummaryCards, type AdminActivityStats } from './AdminSummaryCards';
+import { getAuthToken } from '../utils/auth';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -11,7 +12,7 @@ type TabKey = 'katalog' | 'aktivitas' | 'akun';
 type KategoriEnergi = 'Ringan' | 'Sedang' | 'Berat';
 
 interface Activity {
-  id: number;
+  id: string;
   nama: string;
   kategori: string;
   kategoriEnergi: KategoriEnergi;
@@ -26,25 +27,17 @@ interface ActivityForm {
   met: string;
 }
 
-// ─── Seed Data ────────────────────────────────────────────────────────────────
-
-const SEED_ACTIVITIES: Activity[] = [
-  { id: 1, nama: 'Jalan kaki sedang', kategori: 'Jalan kaki', kategoriEnergi: 'Sedang', met: 3.5, aktif: true },
-  { id: 2, nama: 'Lari santai', kategori: 'Lari', kategoriEnergi: 'Sedang', met: 7.0, aktif: true },
-  { id: 3, nama: 'Bersepeda intens', kategori: 'Bersepeda', kategoriEnergi: 'Berat', met: 6.0, aktif: true },
-  { id: 4, nama: 'Yoga', kategori: 'Fleksibilitas', kategoriEnergi: 'Ringan', met: 2.5, aktif: true },
-  { id: 5, nama: 'Renang santai', kategori: 'Renang', kategoriEnergi: 'Sedang', met: 5.0, aktif: true },
-  { id: 6, nama: 'Latihan beban ringan', kategori: 'Latihan kekuatan', kategoriEnergi: 'Sedang', met: 3.5, aktif: true },
-  { id: 7, nama: 'Jalan kaki cepat', kategori: 'Jalan kaki', kategoriEnergi: 'Sedang', met: 4.3, aktif: true },
+const KATEGORI_LIST = [
+  'Jalan kaki', 'Lari', 'Bersepeda', 'Renang',
+  'Latihan kekuatan', 'Fleksibilitas', 'Kardio', 'Lainnya',
 ];
-
-const KATEGORI_LIST = ['Jalan kaki', 'Lari', 'Bersepeda', 'Renang', 'Latihan kekuatan', 'Fleksibilitas'];
 const KATEGORI_ENERGI_LIST = ['Ringan', 'Sedang', 'Berat'];
 const STATUS_LIST = ['Aktif', 'Nonaktif', 'Semua'];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const STORAGE_KEY = 'fitbite_activities';
+const API_URL = 'http://localhost:8000/api/admin/activities';
+const PAGE_SIZE = 7;
 
 const fmtMet = (n: number): string =>
   n.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -88,43 +81,57 @@ const ActivitiesPage: React.FC = () => {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('Memuat data');
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterKategori, setFilterKategori] = useState('semua');
   const [filterStatus, setFilterStatus] = useState('Aktif');
+  const [page, setPage] = useState(1);
   const [formData, setFormData] = useState<ActivityForm>(EMPTY_FORM);
   const [isAddMode, setIsAddMode] = useState(false);
   const [currentItem, setCurrentItem] = useState<Activity | null>(null);
 
-  const saveActivities = (updated: Activity[]): void => {
-    setActivities(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-  };
-
-  const fetchActivities = (): void => {
+  const fetchActivities = async (): Promise<void> => {
     setLoading(true);
-    let list: Activity[] = SEED_ACTIVITIES;
-    let hasSavedData = false;
+    const token = getAuthToken();
+    if (!token) {
+      setLoadError('Sesi administrator tidak ditemukan. Silakan masuk kembali.');
+      setSyncStatus('Belum disinkronkan');
+      setLoading(false);
+      return;
+    }
+
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        list = JSON.parse(saved) as Activity[];
-        hasSavedData = true;
+      const response = await fetch(API_URL, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          typeof result.detail === 'string'
+            ? result.detail
+            : `Server mengembalikan ${response.status}`
+        );
       }
-    } catch {
-      list = SEED_ACTIVITIES;
-    } finally {
+      if (!Array.isArray(result.data)) throw new Error('Format data aktivitas tidak valid.');
+      const list = result.data as Activity[];
       setActivities(list);
-      if (list.length) {
-        setIsAddMode(false);
-        setCurrentItem(list[0]);
-        setFormData(toForm(list[0]));
-      }
-      setSyncStatus(hasSavedData ? 'Data tersimpan' : 'Belum disinkronkan');
+      setCurrentItem(list[0] ?? null);
+      if (list[0]) setFormData(toForm(list[0]));
+      setLoadError(null);
+      setSyncStatus('Data tersinkron');
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Gagal memuat katalog aktivitas.';
+      setLoadError(message);
+      setActivities([]);
+      setCurrentItem(null);
+      setSyncStatus('Gagal sinkron');
+    } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { fetchActivities(); }, []);
+  useEffect(() => { void fetchActivities(); }, []);
 
   const setField = <K extends keyof ActivityForm>(key: K, value: ActivityForm[K]): void =>
     setFormData(prev => ({ ...prev, [key]: value }));
@@ -141,15 +148,15 @@ const ActivitiesPage: React.FC = () => {
     setFormData(toForm(item));
   };
 
-  const handleSubmit = (e: React.FormEvent): void => {
+  const handleSubmit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
     if (!formData.nama.trim()) { alert('Nama aktivitas wajib diisi'); return; }
     if (!formData.kategori) { alert('Kategori aktivitas wajib dipilih'); return; }
     if (!formData.kategoriEnergi) { alert('Kategori energi wajib dipilih'); return; }
 
     const metValue = toNum(formData.met);
-    if (isNaN(metValue) || metValue <= 0) { 
-      alert('Nilai MET wajib berupa angka lebih dari 0'); 
+    if (!Number.isFinite(metValue) || metValue <= 0 || metValue > 30) {
+      alert('Nilai MET wajib berupa angka lebih dari 0 dan maksimal 30.');
       return; 
     }
 
@@ -160,29 +167,104 @@ const ActivitiesPage: React.FC = () => {
       met: metValue,
     };
 
-    if (isAddMode) {
-      const newItem: Activity = { id: Date.now(), aktif: true, ...values };
-      saveActivities([...activities, newItem]);
+    const token = getAuthToken();
+    if (!token) {
+      alert('Sesi administrator tidak ditemukan. Silakan masuk kembali.');
+      return;
+    }
+
+    const isCreating = isAddMode || !currentItem;
+    setSyncStatus('Memuat data');
+    try {
+      const response = await fetch(
+        isCreating || !currentItem
+          ? API_URL
+          : `${API_URL}/${encodeURIComponent(currentItem.id)}`,
+        {
+          method: isCreating ? 'POST' : 'PUT',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(values),
+        }
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          typeof result.detail === 'string'
+            ? result.detail
+            : `Server mengembalikan ${response.status}`
+        );
+      }
+
+      const savedActivity = result.data as Activity;
+      if (!savedActivity?.id) throw new Error('Server tidak mengembalikan data aktivitas.');
+      const nextActivities = isCreating
+        ? [...activities, savedActivity]
+        : activities.map((activity) =>
+            activity.id === savedActivity.id ? savedActivity : activity
+          );
+      setActivities(nextActivities);
+      setIsAddMode(false);
+      setCurrentItem(savedActivity);
+      setFormData(toForm(savedActivity));
       setSyncStatus('Data tersimpan');
-      alert('Aktivitas berhasil ditambahkan');
-      handleEdit(newItem);
-    } else if (currentItem) {
-      const updatedItem: Activity = { ...currentItem, ...values };
-      saveActivities(activities.map(a => (a.id === currentItem.id ? updatedItem : a)));
-      setSyncStatus('Data tersimpan');
-      setCurrentItem(updatedItem);
-      alert('Perubahan berhasil disimpan');
+      if (isCreating) {
+        setPage(Math.max(1, Math.ceil(nextActivities.length / PAGE_SIZE)));
+        alert('Aktivitas berhasil ditambahkan');
+      } else {
+        alert('Perubahan berhasil disimpan');
+      }
+    } catch (error) {
+      setSyncStatus('Gagal sinkron');
+      alert(error instanceof Error ? error.message : 'Gagal menyimpan aktivitas.');
     }
   };
 
-  const handleToggleAktif = (id: number): void => {
+  const handleToggleAktif = async (id: string): Promise<void> => {
     const target = activities.find(a => a.id === id);
     if (!target) return;
     const next = !target.aktif;
     if (!next && !confirm('Nonaktifkan aktivitas ini? Catatan lama pengguna tetap tersimpan.')) return;
-    saveActivities(activities.map(a => (a.id === id ? { ...a, aktif: next } : a)));
-    setSyncStatus('Data tersimpan');
-    if (currentItem?.id === id) setCurrentItem({ ...target, aktif: next });
+    const token = getAuthToken();
+    if (!token) {
+      alert('Sesi administrator tidak ditemukan. Silakan masuk kembali.');
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `${API_URL}/${encodeURIComponent(id)}/status`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ aktif: next }),
+        }
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          typeof result.detail === 'string'
+            ? result.detail
+            : `Server mengembalikan ${response.status}`
+        );
+      }
+      const updatedActivity = result.data as Activity;
+      setActivities((previous) =>
+        previous.map((activity) =>
+          activity.id === updatedActivity.id ? updatedActivity : activity
+        )
+      );
+      if (currentItem?.id === updatedActivity.id) setCurrentItem(updatedActivity);
+      setSyncStatus('Data tersimpan');
+    } catch (error) {
+      setSyncStatus('Gagal sinkron');
+      alert(error instanceof Error ? error.message : 'Gagal memperbarui status aktivitas.');
+    }
   };
 
   const filtered = activities.filter(a => {
@@ -192,6 +274,21 @@ const ActivitiesPage: React.FC = () => {
     const matchStatus = filterStatus === 'Semua' || (filterStatus === 'Aktif' ? a.aktif : !a.aktif);
     return matchSearch && matchKategori && matchStatus;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const startItem = filtered.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const endItem = Math.min(page * PAGE_SIZE, filtered.length);
+  const visibleActivities = filtered.slice(startItem - 1, endItem);
+  const activityStats: AdminActivityStats = {
+    total: activities.length,
+    active: activities.filter((activity) => activity.aktif).length,
+    inactive: activities.filter((activity) => !activity.aktif).length,
+    categories: new Set(activities.map((activity) => activity.kategori)).size,
+  };
+
+  useEffect(() => {
+    setPage((currentPage) => Math.min(currentPage, totalPages));
+  }, [totalPages]);
 
   // const tabs: { key: TabKey; label: string }[] = [
   //   { key: 'katalog', label: 'Katalog makanan' },
@@ -240,7 +337,9 @@ const ActivitiesPage: React.FC = () => {
             </div>
 
             {/* Stats */}
-            <AdminSummaryCards />
+            <AdminSummaryCards
+              activityStats={!loading && !loadError ? activityStats : undefined}
+            />
 
             {/* Tabs */}
             <div role="tablist" className="grid grid-cols-3 bg-[#eaf3e9] rounded-xl p-1 relative">
@@ -292,7 +391,7 @@ const ActivitiesPage: React.FC = () => {
                             type="text"
                             placeholder="Cari nama aktivitas..."
                             value={search}
-                            onChange={e => setSearch(e.target.value)}
+                            onChange={e => { setSearch(e.target.value); setPage(1); }}
                             className={`${inputCls} pr-9 transition-shadow focus:shadow-sm`}
                           />
                           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4a7060] pointer-events-none">
@@ -302,14 +401,14 @@ const ActivitiesPage: React.FC = () => {
                       </div>
                       <div className="flex flex-col gap-1">
                         <label className={labelCls}>Kategori</label>
-                        <select value={filterKategori} onChange={e => setFilterKategori(e.target.value)} className={inputCls}>
+                        <select value={filterKategori} onChange={e => { setFilterKategori(e.target.value); setPage(1); }} className={inputCls}>
                           <option value="semua">Semua</option>
                           {KATEGORI_LIST.map(k => <option key={k} value={k}>{k}</option>)}
                         </select>
                       </div>
                       <div className="flex flex-col gap-1">
                         <label className={labelCls}>Status</label>
-                        <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className={inputCls}>
+                        <select value={filterStatus} onChange={e => { setFilterStatus(e.target.value); setPage(1); }} className={inputCls}>
                           {STATUS_LIST.map(s => <option key={s} value={s}>{s}</option>)}
                         </select>
                       </div>
@@ -318,6 +417,8 @@ const ActivitiesPage: React.FC = () => {
                     <div className="mt-4 overflow-x-auto">
                       {loading ? (
                         <div className="flex items-center justify-center h-32 text-sm text-[#6b8c7a]">Memuat data...</div>
+                      ) : loadError && activities.length === 0 ? (
+                        <div role="alert" className="flex items-center justify-center h-32 text-sm text-red-700">{loadError}</div>
                       ) : filtered.length === 0 ? (
                         <div className="flex items-center justify-center h-32 text-sm text-[#6b8c7a]">Tidak ada data.</div>
                       ) : (
@@ -332,7 +433,7 @@ const ActivitiesPage: React.FC = () => {
                             </tr>
                           </thead>
                           <tbody>
-                            {filtered.map(a => (
+                            {visibleActivities.map(a => (
                               <tr
                                 key={a.id}
                                 onClick={() => handleEdit(a)}
@@ -381,13 +482,37 @@ const ActivitiesPage: React.FC = () => {
                     </div>
 
                     <div className="flex items-center justify-between border-t border-[#e1e7df] mt-2 pt-3 text-xs text-[#6b8c7a]">
-                      <span>Menampilkan 1–{filtered.length} dari 18 aktivitas</span>
-                      <span className="tracking-wide">
-                        ‹ <b className="text-[#124b39]">1</b> 2 3 ›
+                      <span>
+                        {filtered.length === 0
+                          ? 'Menampilkan 0 aktivitas'
+                          : `Menampilkan ${startItem}–${endItem} dari ${filtered.length} aktivitas`}
                       </span>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={page <= 1 || loading}
+                          onClick={() => setPage((currentPage) => Math.max(1, currentPage - 1))}
+                          aria-label="Halaman sebelumnya"
+                          className="p-1 rounded-md border border-[#d0dbd5] text-[#124b39] disabled:opacity-40 hover:bg-[#eaf3e9]"
+                        >
+                          ‹
+                        </button>
+                        <span className="px-2 font-medium text-[#124b39]">
+                          Halaman {page} / {totalPages}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={page >= totalPages || loading}
+                          onClick={() => setPage((currentPage) => Math.min(totalPages, currentPage + 1))}
+                          aria-label="Halaman berikutnya"
+                          className="p-1 rounded-md border border-[#d0dbd5] text-[#124b39] disabled:opacity-40 hover:bg-[#eaf3e9]"
+                        >
+                          ›
+                        </button>
+                      </div>
                     </div>
                     <p className="border-t border-[#e1e7df] mt-3 pt-3 text-xs text-[#6b8c7a] leading-relaxed">
-                      Semua nilai MET pada mockup adalah data contoh.
+                      Data aktivitas dan nilai MET dikelola di database katalog bersama dengan fitur rekomendasi aktivitas.
                     </p>
                   </section>
 
@@ -468,7 +593,7 @@ const ActivitiesPage: React.FC = () => {
                             Nonaktif menghilangkan entri dari pilihan pengguna, bukan menghapus catatan lama.
                           </p>
                         ) : (
-                          <button type="button" onClick={() => currentItem ? handleEdit(currentItem) : fetchActivities()} className="text-xs text-[#6b8c7a] hover:text-[#1d2926] hover:underline text-center mt-2 transition-colors">
+                          <button type="button" onClick={() => currentItem ? handleEdit(currentItem) : void fetchActivities()} className="text-xs text-[#6b8c7a] hover:text-[#1d2926] hover:underline text-center mt-2 transition-colors">
                             Batal
                           </button>
                         )}
