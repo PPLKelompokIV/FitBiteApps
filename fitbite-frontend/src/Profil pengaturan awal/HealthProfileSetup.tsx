@@ -4,6 +4,7 @@ import {
   useState,
   type ChangeEvent,
   type FormEvent,
+  type KeyboardEvent,
 } from "react";
 import { useNavigate } from "react-router-dom";
 import identitasFitbite from "../assets/Identitas FitBite (1).png";
@@ -160,37 +161,77 @@ const HealthProfileSetup = () => {
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) => {
     const { name, value } = event.target;
+    if (
+      name === "tinggiBadan" ||
+      name === "beratAwal" ||
+      name === "targetBerat"
+    ) {
+      // Hanya izinkan angka dan desimal positif (tolak huruf, simbol, dan tanda minus)
+      if (value !== "" && !/^\d*\.?\d*$/.test(value)) {
+        return;
+      }
+    }
     setFormData((previous) => ({ ...previous, [name]: value }));
+  };
+
+  const preventInvalidNumberKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (["-", "+", "e", "E"].includes(event.key)) {
+      event.preventDefault();
+    }
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
+
     if (!formData.persetujuan) {
       setErrorMessage("Persetujuan penggunaan profil wajib diberikan.");
+      return;
+    }
+
+    if (
+      !formData.tinggiBadan.trim() ||
+      !formData.beratAwal.trim() ||
+      !formData.targetBerat.trim() ||
+      !formData.jenisKelamin
+    ) {
+      setErrorMessage("Tinggi badan, berat badan, dan jenis kelamin wajib diisi.");
       return;
     }
 
     const height = Number(formData.tinggiBadan);
     const initialWeight = Number(formData.beratAwal);
     const targetWeight = Number(formData.targetBerat);
+
     if (!age || age < 1 || age > 120) {
       setErrorMessage("Masukkan tanggal lahir yang valid untuk usia 1–120 tahun.");
       return;
     }
+
     if (
       !Number.isFinite(height) ||
-      height < 50 ||
-      height > 300 ||
       !Number.isFinite(initialWeight) ||
-      initialWeight < 20 ||
-      initialWeight > 500 ||
       !Number.isFinite(targetWeight) ||
-      targetWeight < 20 ||
-      targetWeight > 500
+      height <= 0 ||
+      initialWeight <= 0 ||
+      targetWeight <= 0
     ) {
-      setErrorMessage("Periksa kembali tinggi dan berat badan yang dimasukkan.");
+      setErrorMessage("Tinggi dan berat badan harus berupa angka positif.");
+      return;
+    }
+
+    if (
+      height < 50 ||
+      height > 250 ||
+      initialWeight < 20 ||
+      initialWeight > 300 ||
+      targetWeight < 20 ||
+      targetWeight > 300
+    ) {
+      setErrorMessage(
+        "Nilai di luar rentang validasi biologis wajar (TB: 50–250 cm, BB: 20–300 kg).",
+      );
       return;
     }
 
@@ -209,7 +250,7 @@ const HealthProfileSetup = () => {
       setCurrentBodyWeight(initialWeight);
       setAuthProfileComplete(savedProfile.profile_complete);
       setSuccessMessage(
-        `Profil tersimpan. BMI ${savedProfile.bmi ?? bmi} (${savedProfile.bmi_category ?? bmiCategory}).`,
+        `Profil berhasil disimpan. BMI ${savedProfile.bmi ?? bmi} (${savedProfile.bmi_category ?? bmiCategory}).`,
       );
       window.setTimeout(() => navigate("/bodycheckpagi"), 800);
     } catch (error) {
@@ -392,7 +433,7 @@ const HealthProfileSetup = () => {
                 Memuat profil kesehatan…
               </div>
             ) : (
-              <form onSubmit={handleSubmit}>
+              <form onSubmit={handleSubmit} noValidate>
                 <section className="mb-6 rounded-2xl border border-gray-200 p-5 shadow-sm sm:p-7">
                   <h3 className="text-lg font-bold text-gray-900">
                     Tentang tubuhmu
@@ -413,7 +454,6 @@ const HealthProfileSetup = () => {
                         id="tanggalLahir"
                         name="tanggalLahir"
                         type="date"
-                        required
                         max={new Date().toISOString().slice(0, 10)}
                         value={formData.tanggalLahir}
                         onChange={handleChange}
@@ -453,27 +493,18 @@ const HealthProfileSetup = () => {
                         label: "Tinggi badan",
                         value: formData.tinggiBadan,
                         unit: "cm",
-                        min: 50,
-                        max: 300,
-                        step: 0.1,
                       },
                       {
                         id: "beratAwal",
                         label: "Berat awal / saat ini",
                         value: formData.beratAwal,
                         unit: "kg",
-                        min: 20,
-                        max: 500,
-                        step: 0.1,
                       },
                       {
                         id: "targetBerat",
                         label: "Target berat badan",
                         value: formData.targetBerat,
                         unit: "kg",
-                        min: 20,
-                        max: 500,
-                        step: 0.1,
                       },
                     ].map((field) => (
                       <div key={field.id}>
@@ -487,12 +518,10 @@ const HealthProfileSetup = () => {
                           <input
                             id={field.id}
                             name={field.id}
-                            type="number"
-                            required
-                            min={field.min}
-                            max={field.max}
-                            step={field.step}
+                            type="text"
+                            inputMode="decimal"
                             value={field.value}
+                            onKeyDown={preventInvalidNumberKey}
                             onChange={handleChange}
                             className="w-full rounded-lg border border-gray-200 p-3 pr-12 text-sm text-gray-700 outline-none transition-all focus:border-[#18553e] focus:ring-1 focus:ring-[#18553e]"
                           />
