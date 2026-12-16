@@ -251,10 +251,50 @@ def _fetch_all_safe_users(db: Session) -> list[AdminUserItem]:
     return [_build_user_item(row, idx) for idx, row in enumerate(raw_rows, start=1)]
 
 
+def _matches_user_search(user: AdminUserItem, raw_query: str) -> bool:
+    """Pencarian multi-atribut & multi-token pada metadata akun aman (NFR-03)."""
+    tokens = raw_query.strip().lower().split()
+    if not tokens:
+        return True
+
+    non_status_haystack = " ".join(
+        [
+            user.nama,
+            user.email,
+            user.kode_akun,
+            user.id_user,
+            user.role,
+            user.peran_label,
+            user.created_at,
+            user.tanggal_dibuat_singkat,
+            user.tanggal_dibuat_lengkap,
+            user.akses_terakhir_singkat,
+            user.akses_terakhir_lengkap,
+        ]
+    ).lower()
+    full_haystack = f"{non_status_haystack} {user.status_akun} {user.status_label}".lower()
+
+    for token in tokens:
+        if token in ("aktif", "active"):
+            if not (user.status_label == "Aktif" or token in non_status_haystack):
+                return False
+        elif token in ("nonaktif", "inactive", "suspended"):
+            if not (user.status_label == "Nonaktif" or token in non_status_haystack):
+                return False
+        else:
+            if token not in full_haystack:
+                return False
+    return True
+
+
 @router.get("", response_model=AdminUsersListResponse)
 @router.get("/", response_model=AdminUsersListResponse)
 def get_admin_users(
-    search: str = Query(default="", max_length=100, description="Cari nama, email, atau ID akun"),
+    search: str = Query(
+        default="",
+        max_length=100,
+        description="Cari nama, email, ID/kode akun, peran, status, atau tanggal",
+    ),
     status: str = Query(default="all", description="Filter status: all, active/Aktif, inactive/Nonaktif"),
     page: int = Query(default=1, ge=1, description="Nomor halaman (batas bawah: 1)"),
     limit: int = Query(default=10, ge=1, le=50, description="Jumlah item per halaman (1–50)"),
@@ -278,14 +318,7 @@ def get_admin_users(
 
     filtered = all_users
     if normalized_query:
-        filtered = [
-            u
-            for u in filtered
-            if normalized_query in u.nama.lower()
-            or normalized_query in u.email.lower()
-            or normalized_query in u.kode_akun.lower()
-            or normalized_query in u.id_user.lower()
-        ]
+        filtered = [u for u in filtered if _matches_user_search(u, normalized_query)]
 
     if normalized_status in ("active", "aktif"):
         filtered = [u for u in filtered if u.status_label == "Aktif"]

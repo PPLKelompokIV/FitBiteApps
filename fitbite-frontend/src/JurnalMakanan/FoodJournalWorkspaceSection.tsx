@@ -1662,7 +1662,7 @@ function AddFoodPanel({
                     <input
                       value={searchQuery}
                       onChange={(event) => setSearchQuery(event.target.value)}
-                      placeholder="Cari nama makanan (cth. Nasi merah, Ayam)..."
+                      placeholder="Cari nama, kategori, kalori, porsi, atau barcode..."
                       className={`min-w-0 flex-1 bg-transparent text-sm leading-[21px] text-[#203d32] outline-none placeholder:text-[#a0aba4] ${textClass}`}
                       aria-label="Cari di katalog"
                     />
