@@ -33,6 +33,18 @@ import {
   getCurrentBodyWeight,
   getCurrentWaterTarget,
 } from "../utils/healthProfile";
+import { getWibTodayKey } from "../utils/date";
+
+const hasBodyCheckForToday = () => {
+  const score = Number(localStorage.getItem("fitbite_energy_level"));
+  return (
+    localStorage.getItem("fitbite_bodycheck_date") === getWibTodayKey() &&
+    Boolean(localStorage.getItem("fitbite_bodycheck_time")) &&
+    Number.isInteger(score) &&
+    score >= 1 &&
+    score <= 5
+  );
+};
 
 const recommendations = [
   {
@@ -54,6 +66,27 @@ const defaultNutrients = [
   { name: "Karbohidrat", actual: 0, target: 190, color: "#8eab58" },
   { name: "Lemak", actual: 0, target: 60, color: "#cbab6d" },
 ];
+const ACTIVITY_UPDATE_STORAGE_KEY = "fitbite:last-activity-update";
+
+const getActivityUpdateNotice = (detail, userId) => {
+  if (
+    !detail ||
+    Number(detail.id_user) !== Number(userId) ||
+    detail.tanggal !== new Date().toLocaleDateString("en-CA")
+  ) {
+    return null;
+  }
+
+  const delta = Number(detail.delta_kalori_terbakar);
+  const remaining = Number(detail.kuota_kalori?.sisa_kalori);
+  if (!Number.isFinite(delta) || !Number.isFinite(remaining)) return null;
+
+  const formattedDelta = Math.abs(delta).toLocaleString("id-ID", {
+    maximumFractionDigits: 1,
+  });
+  const signedDelta = delta < 0 ? `−${formattedDelta}` : `+${formattedDelta}`;
+  return `Kuota kalori harian diperbarui (${signedDelta} kkal dari aktivitas fisik). Sisa kuota sekarang ${remaining.toLocaleString("id-ID", { maximumFractionDigits: 1 })} kkal.`;
+};
 
 const hitungPersen = (actual, target) => {
   const numTarget = Number(target || 0);
@@ -130,6 +163,7 @@ export const DashboardHariIni = () => {
   const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
   const [isEmptyState, setIsEmptyState] = useState(false);
   const [emptyMessage, setEmptyMessage] = useState("");
+  const [activityQuotaNotice, setActivityQuotaNotice] = useState("");
 
   const [apiTargetKalori, setApiTargetKalori] = useState(null);
   const [apiKaloriMasuk, setApiKaloriMasuk] = useState(0);
@@ -159,6 +193,9 @@ export const DashboardHariIni = () => {
       ? savedScore
       : 4;
   });
+  const [hasTodayBodyCheck, setHasTodayBodyCheck] = useState(
+    hasBodyCheckForToday,
+  );
   const [activityRecommendation, setActivityRecommendation] = useState(null);
   const [activityRecommendationError, setActivityRecommendationError] =
     useState("");
@@ -241,8 +278,17 @@ export const DashboardHariIni = () => {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    setActivityRecommendationLoading(true);
     setActivityRecommendationError("");
+    if (!hasTodayBodyCheck) {
+      setActivityRecommendation(null);
+      setActivityRecommendationLoading(false);
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+
+    setActivityRecommendationLoading(true);
 
     const loadActivityRecommendation = async () => {
       try {
@@ -293,7 +339,7 @@ export const DashboardHariIni = () => {
       active = false;
       controller.abort();
     };
-  }, [energyScore, activityRecommendationRetry]);
+  }, [energyScore, hasTodayBodyCheck, activityRecommendationRetry]);
 
   const loadDashboardData = useCallback(async () => {
     setIsLoadingDashboard(true);
@@ -499,29 +545,67 @@ export const DashboardHariIni = () => {
   useEffect(() => {
     loadDashboardData();
     const handleDashboardRefresh = () => loadDashboardData();
+    const handleActivityUpdate = (event) => {
+      setActivityQuotaNotice(
+        getActivityUpdateNotice(event.detail, numericUserId) || "",
+      );
+      loadDashboardData();
+    };
+    const refreshNoticeFromStorage = () => {
+      try {
+        const storedSummary = sessionStorage.getItem(
+          ACTIVITY_UPDATE_STORAGE_KEY,
+        );
+        const detail = storedSummary ? JSON.parse(storedSummary) : null;
+        const notice = getActivityUpdateNotice(detail, numericUserId);
+        if (notice) setActivityQuotaNotice(notice);
+      } catch (error) {
+        console.error("Gagal membaca ringkasan perubahan kuota kalori.", error);
+      }
+    };
+    const handleStorageRefresh = (event) => {
+      if (event.key === ACTIVITY_UPDATE_STORAGE_KEY && event.newValue) {
+        try {
+          const detail = JSON.parse(event.newValue);
+          setActivityQuotaNotice(
+            getActivityUpdateNotice(detail, numericUserId) || "",
+          );
+        } catch (error) {
+          console.error("Ringkasan perubahan kuota kalori tidak valid.", error);
+        }
+      }
+      loadDashboardData();
+    };
+    const handleFocusRefresh = () => {
+      refreshNoticeFromStorage();
+      loadDashboardData();
+    };
     const handleVisibilityRefresh = () => {
       if (document.visibilityState === "visible") loadDashboardData();
     };
+    refreshNoticeFromStorage();
     window.addEventListener("fitbite-dashboard-refresh", handleDashboardRefresh);
-    window.addEventListener("storage", handleDashboardRefresh);
-    window.addEventListener("focus", handleDashboardRefresh);
+    window.addEventListener("fitbite:activity-updated", handleActivityUpdate);
+    window.addEventListener("storage", handleStorageRefresh);
+    window.addEventListener("focus", handleFocusRefresh);
     document.addEventListener("visibilitychange", handleVisibilityRefresh);
     return () => {
       window.removeEventListener(
         "fitbite-dashboard-refresh",
         handleDashboardRefresh,
       );
-      window.removeEventListener("storage", handleDashboardRefresh);
-      window.removeEventListener("focus", handleDashboardRefresh);
+      window.removeEventListener("fitbite:activity-updated", handleActivityUpdate);
+      window.removeEventListener("storage", handleStorageRefresh);
+      window.removeEventListener("focus", handleFocusRefresh);
       document.removeEventListener("visibilitychange", handleVisibilityRefresh);
     };
-  }, [loadDashboardData]);
+  }, [loadDashboardData, numericUserId]);
 
   const waterTarget = apiTargetAir ?? baseWater + apiBonusAir;
   const waterPercent = Math.min(100, hitungPersen(water, waterTarget));
   const remainingWater = hitungSisaAir(waterTarget, water);
 
-  const openSuggestedActivity = (targetId) => {
+  const openSuggestedActivity = () => {
     if (!activityRecommendation) return;
 
     const params = new URLSearchParams({
@@ -529,7 +613,7 @@ export const DashboardHariIni = () => {
       durasi: "20",
       met: String(activityRecommendation.nilai_met),
     });
-    navigate(`/aktivitas-hidrasi?${params.toString()}#${targetId}`);
+    navigate(`/aktivitas-hidrasi?${params.toString()}#catat-aktivitas`);
   };
 
   // Menambah asupan air dan menyinkronkannya ke backend & localStorage
@@ -586,38 +670,60 @@ export const DashboardHariIni = () => {
     [mealList],
   );
 
-  const mealCaloriesSum = displayedMeals.reduce(
-    (total, meal) => total + meal.calories,
-    0,
+  const mealCaloriesSum = useMemo(
+    () => displayedMeals.reduce((total, meal) => total + meal.calories, 0),
+    [displayedMeals],
   );
-  const activityCaloriesSum = activityList.reduce(
-    (total, activity) => total + Number(activity.calories || 0),
-    0,
+  const activityCaloriesSum = useMemo(
+    () =>
+      activityList.reduce(
+        (total, activity) => total + Number(activity.calories || 0),
+        0,
+      ),
+    [activityList],
   );
 
-  const kaloriMasukAktif =
-    displayedMeals.length > 0 ? mealCaloriesSum : apiKaloriMasuk;
-  const kaloriTerbakarAktif =
-    activityList.length > 0 ? activityCaloriesSum : apiKaloriTerbakar;
+  const kaloriMasukAktif = useMemo(
+    () => (displayedMeals.length > 0 ? mealCaloriesSum : apiKaloriMasuk),
+    [displayedMeals.length, mealCaloriesSum, apiKaloriMasuk],
+  );
+  const kaloriTerbakarAktif = useMemo(
+    () => (activityList.length > 0 ? activityCaloriesSum : apiKaloriTerbakar),
+    [activityList.length, activityCaloriesSum, apiKaloriTerbakar],
+  );
   const totalDurasiAktif = apiDurasiMenit;
 
-  const targetKaloriAktif =
-    calorieTarget?.sasaran_kalori_kcal_per_hari ?? apiTargetKalori;
-  const remainingCalories =
-    targetKaloriAktif !== null && targetKaloriAktif !== undefined
-      ? Math.max(
-          0,
-          Number(targetKaloriAktif) + kaloriTerbakarAktif - kaloriMasukAktif,
-        )
-      : null;
+  const targetKaloriAktif = useMemo(
+    () =>
+      calorieTarget?.sasaran_kalori_kcal_per_hari ??
+      apiTargetKalori,
+    [calorieTarget, apiTargetKalori],
+  );
+  const remainingCalories = useMemo(
+    () =>
+      targetKaloriAktif !== null && targetKaloriAktif !== undefined
+        ? Number(targetKaloriAktif) +
+          kaloriTerbakarAktif -
+          kaloriMasukAktif
+        : null,
+    [targetKaloriAktif, kaloriTerbakarAktif, kaloriMasukAktif],
+  );
 
-  const totalBudgetKalori =
-    Number(targetKaloriAktif || 0) + kaloriTerbakarAktif;
-  const calorieProgressRatio =
-    totalBudgetKalori > 0
-      ? Math.min(1, kaloriMasukAktif / totalBudgetKalori)
-      : 0;
-  const gaugeDashOffset = 528 * (1 - calorieProgressRatio);
+  const totalBudgetKalori = useMemo(
+    () => Number(targetKaloriAktif || 0) + kaloriTerbakarAktif,
+    [targetKaloriAktif, kaloriTerbakarAktif],
+  );
+  const calorieProgressRatio = useMemo(
+    () =>
+      totalBudgetKalori > 0
+        ? Math.min(1, kaloriMasukAktif / totalBudgetKalori)
+        : 0,
+    [totalBudgetKalori, kaloriMasukAktif],
+  );
+  const gaugeDashOffset = useMemo(
+    () => 528 * (1 - calorieProgressRatio),
+    [calorieProgressRatio],
+  );
 
   const nutrientRows = useMemo(() => {
     const source =
@@ -804,6 +910,34 @@ export const DashboardHariIni = () => {
                 title="Keseimbangan energi"
                 subtitle="BMR, TDEE, dan sasaran kalori dari profil backend."
               />
+
+              {activityQuotaNotice && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-start justify-between gap-3 rounded-[10px] bg-[#eaf3e9] px-3 py-2.5 text-xs text-[#167653]"
+                >
+                  <p>{activityQuotaNotice}</p>
+                  <button
+                    type="button"
+                    aria-label="Tutup notifikasi perubahan kuota kalori"
+                    onClick={() => {
+                      setActivityQuotaNotice("");
+                      try {
+                        sessionStorage.removeItem(ACTIVITY_UPDATE_STORAGE_KEY);
+                      } catch (error) {
+                        console.error(
+                          "Gagal menghapus ringkasan perubahan kuota kalori.",
+                          error,
+                        );
+                      }
+                    }}
+                    className="shrink-0 rounded px-1 text-[#167653]/70 transition hover:bg-white/70 hover:text-[#167653]"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
 
               {calorieTarget ? (
                 <div
@@ -1209,13 +1343,32 @@ export const DashboardHariIni = () => {
                 </div>
               </div>
               <span className="w-fit rounded-full bg-white/80 px-3 py-1 text-[10px] font-semibold text-[#167653]">
-                {activityRecommendation
+                {!hasTodayBodyCheck
+                  ? "Menunggu Morning Check-in"
+                  : activityRecommendation
                   ? `Kategori ${activityRecommendation.kategori_disarankan}`
                   : "Opsional, sesuaikan kondisi tubuh"}
               </span>
             </div>
 
-            {activityRecommendationLoading ? (
+            {!hasTodayBodyCheck ? (
+              <div
+                role="status"
+                className="flex flex-col justify-between gap-3 rounded-xl bg-white p-4 text-xs text-[#728078] sm:flex-row sm:items-center"
+              >
+                <span>
+                  Isi Morning Check-in terlebih dahulu untuk mendapatkan saran
+                  latihan yang sesuai kondisi tubuh.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate("/bodycheckpagi")}
+                  className="shrink-0 font-semibold text-[#167653] underline underline-offset-2"
+                >
+                  Isi Morning Check-in
+                </button>
+              </div>
+            ) : activityRecommendationLoading ? (
               <p
                 role="status"
                 className="rounded-xl bg-white p-4 text-xs text-[#728078]"
@@ -1270,7 +1423,7 @@ export const DashboardHariIni = () => {
                 <div className="flex shrink-0 flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => openSuggestedActivity("saran-latihan")}
+                    onClick={openSuggestedActivity}
                     className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] bg-[#167653] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#126244]"
                   >
                     <Play size={15} />
@@ -1278,7 +1431,7 @@ export const DashboardHariIni = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => openSuggestedActivity("catat-aktivitas")}
+                    onClick={openSuggestedActivity}
                     className="inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] border border-[#e1e7df] bg-white px-4 py-2 text-xs font-semibold text-[#167653] transition hover:bg-[#f5f8f3]"
                   >
                     <Plus size={15} />

@@ -1,10 +1,15 @@
 from datetime import date
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.food_log import FoodLog
-from app.schemas.food_log import FoodLogCreateRequest, QuickAddManualRequest
+from app.schemas.food_log import (
+    FoodLogCreateRequest,
+    FoodLogUpdateRequest,
+    QuickAddManualRequest,
+)
 
 router = APIRouter(prefix="/api/food-logs", tags=["Food Log (FIT-33 / FIT-35)"])
 
@@ -125,16 +130,56 @@ def quickAddManual(payload: QuickAddManualRequest, db: Session = Depends(get_db)
 
 
 @router.get("/{id_user}")
-def get_daily_food_logs(id_user: int, tanggal: date = date.today(), db: Session = Depends(get_db)):
+def get_daily_food_logs(
+    id_user: int,
+    tanggal: Optional[date] = None,
+    db: Session = Depends(get_db),
+):
+    target_date = tanggal or date.today()
     logs = (
         db.query(FoodLog)
-        .filter(FoodLog.id_user == id_user, FoodLog.tanggal == tanggal)
+        .filter(FoodLog.id_user == id_user, FoodLog.tanggal == target_date)
         .order_by(FoodLog.id_food_log.asc())
         .all()
     )
     return {
         "status": "success",
         "data": [_serialize_food_log(item) for item in logs],
+    }
+
+
+@router.put("/{id_food_log}")
+def update_food_log(
+    id_food_log: int,
+    payload: FoodLogUpdateRequest,
+    db: Session = Depends(get_db),
+):
+    log_item = db.query(FoodLog).filter(FoodLog.id_food_log == id_food_log).first()
+    if not log_item:
+        raise HTTPException(status_code=404, detail="Catatan makanan tidak ditemukan.")
+
+    if payload.nama_makanan is not None:
+        log_item.nama_makanan = payload.nama_makanan
+    if payload.slot_makan is not None:
+        log_item.slot_makan = payload.slot_makan
+    if payload.estimasi_gram is not None:
+        log_item.estimasi_gram = round(float(payload.estimasi_gram), 1)
+    if payload.kalori is not None:
+        log_item.kalori = round(float(payload.kalori), 1)
+    if payload.protein_g is not None:
+        log_item.protein_g = round(float(payload.protein_g), 1)
+    if payload.karbo_g is not None:
+        log_item.karbo_g = round(float(payload.karbo_g), 1)
+    if payload.lemak_g is not None:
+        log_item.lemak_g = round(float(payload.lemak_g), 1)
+
+    db.commit()
+    db.refresh(log_item)
+
+    return {
+        "status": "success",
+        "message": "Catatan makanan berhasil diperbarui.",
+        "data": _serialize_food_log(log_item),
     }
 
 

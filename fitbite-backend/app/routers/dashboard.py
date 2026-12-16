@@ -8,8 +8,8 @@ from app.database import get_db
 from app.models.food_log import FoodLog
 from app.models.activity_log import ActivityLog
 from app.models.water_log import WaterLog
-from app.models.calorie_target import CalorieTarget
 from app.models.health_profile import HealthProfile
+from app.services.calorie_recalculation import hitung_kuota_kalori
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard (PBI-10)"])
 
@@ -36,14 +36,13 @@ def get_dashboard_today(
 ):
     target_date = tanggal or date.today()
 
-    latest_calorie_target = (
-        db.query(CalorieTarget)
-        .filter(CalorieTarget.id_user == str(id_user))
-        .order_by(CalorieTarget.tanggal_dibuat.desc(), CalorieTarget.id_calorie_target.desc())
-        .first()
+    kuota_kalori = hitung_kuota_kalori(
+        db,
+        id_user=id_user,
+        tanggal=target_date,
+        target_kalori_default=target_kalori,
     )
-    if latest_calorie_target is not None:
-        target_kalori = float(latest_calorie_target.sasaran_kalori_kcal_per_hari)
+    target_kalori = kuota_kalori["sasaran_kalori"]
 
     health_profile = (
         db.query(HealthProfile)
@@ -55,7 +54,6 @@ def get_dashboard_today(
 
     food_agg = (
         db.query(
-            func.coalesce(func.sum(FoodLog.kalori), 0.0).label("kalori_masuk"),
             func.coalesce(func.sum(FoodLog.protein_g), 0.0).label("protein_g"),
             func.coalesce(func.sum(FoodLog.karbo_g), 0.0).label("karbo_g"),
             func.coalesce(func.sum(FoodLog.lemak_g), 0.0).label("lemak_g"),
@@ -64,21 +62,20 @@ def get_dashboard_today(
         .first()
     )
 
-    kalori_masuk = float(food_agg.kalori_masuk or 0.0)
+    kalori_masuk = kuota_kalori["kalori_masuk"]
     protein_aktual = float(food_agg.protein_g or 0.0)
     karbo_aktual = float(food_agg.karbo_g or 0.0)
     lemak_aktual = float(food_agg.lemak_g or 0.0)
 
     act_agg = (
         db.query(
-            func.coalesce(func.sum(ActivityLog.kalori_terbakar), 0.0).label("kalori_terbakar"),
             func.coalesce(func.sum(ActivityLog.durasi_menit), 0).label("durasi_menit"),
         )
         .filter(ActivityLog.id_user == id_user, ActivityLog.tanggal == target_date)
         .first()
     )
 
-    kalori_terbakar = float(act_agg.kalori_terbakar or 0.0)
+    kalori_terbakar = kuota_kalori["kalori_terbakar"]
     durasi_menit = int(act_agg.durasi_menit or 0)
 
     water_agg = (
@@ -109,7 +106,7 @@ def get_dashboard_today(
     # Sisa Kalori = Target + Terbakar - Masuk
     # Sisa Air = max(0, Target Air - Air Masuk)
     # Persentase = (Aktual / Target) * 100
-    sisa_kalori = round(target_kalori + kalori_terbakar - kalori_masuk, 1)
+    sisa_kalori = kuota_kalori["sisa_kalori"]
     sisa_air = max(0, target_air_total - air_masuk)
 
     persen_kalori_masuk = round((kalori_masuk / target_kalori) * 100, 1) if target_kalori > 0 else 0.0

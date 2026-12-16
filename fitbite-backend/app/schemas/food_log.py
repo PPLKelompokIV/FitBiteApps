@@ -44,9 +44,13 @@ class FoodLogCreateRequest(BaseModel):
     @field_validator("slot_makan")
     @classmethod
     def validasi_slot(cls, v: str):
-        if v.strip() not in VALID_SLOTS:
-            raise ValueError(f"Slot makan harus salah satu dari: {', '.join(VALID_SLOTS)}")
-        return v.strip()
+        key = (v or "").strip().lower()
+        normalized = SLOT_NORMALIZATION_MAP.get(key)
+        if not normalized:
+            raise ValueError(
+                "Slot makan harus salah satu dari: Sarapan, Makan siang, Makan malam, Camilan."
+            )
+        return normalized
 
     @field_validator("jumlah_porsi")
     @classmethod
@@ -125,3 +129,55 @@ class QuickAddManualRequest(BaseModel):
         if self.karbo_g is None:
             self.karbo_g = self.karbohidrat_g if self.karbohidrat_g is not None else 0.0
         return self
+
+
+class FoodLogUpdateRequest(BaseModel):
+    """Payload untuk memperbarui catatan makanan (inline edit) di tabel food_logs."""
+
+    nama_makanan: Optional[str] = None
+    slot_makan: Optional[str] = None
+    estimasi_gram: Optional[float] = None
+    kalori: Optional[float] = None
+    protein_g: Optional[float] = None
+    karbo_g: Optional[float] = None
+    lemak_g: Optional[float] = None
+
+    @field_validator("nama_makanan")
+    @classmethod
+    def validasi_nama_update(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Nama makanan tidak boleh kosong.")
+        return cleaned[:120]
+
+    @field_validator("slot_makan")
+    @classmethod
+    def validasi_slot_update(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        normalized = SLOT_NORMALIZATION_MAP.get(v.strip().lower())
+        if not normalized:
+            raise ValueError(
+                "Slot makan harus salah satu dari: Sarapan, Makan siang, Makan malam, Camilan."
+            )
+        return normalized
+
+    @field_validator("estimasi_gram")
+    @classmethod
+    def validasi_gram_update(cls, v: Optional[float]) -> Optional[float]:
+        if v is None:
+            return None
+        if v <= 0:
+            raise ValueError("Estimasi gram harus lebih besar dari 0.")
+        return float(v)
+
+    @field_validator("kalori", "protein_g", "karbo_g", "lemak_g")
+    @classmethod
+    def validasi_nutrisi_update(cls, v: Optional[float]) -> Optional[float]:
+        if v is None:
+            return None
+        if v < 0:
+            raise ValueError("Nilai kalori dan makronutrien tidak boleh bernilai negatif.")
+        return float(v)

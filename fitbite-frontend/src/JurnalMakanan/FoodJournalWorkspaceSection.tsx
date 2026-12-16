@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactElement } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import {
   getAuthUser,
@@ -21,7 +21,6 @@ import {
   Search,
   CheckCircle2,
   Plus,
-  ScanBarcode,
   Camera,
   Sparkles,
   Trash2,
@@ -111,6 +110,24 @@ const fallbackCatalogFoods: CatalogFoodItem[] = [
     verified: true,
   },
 ];
+
+const SLOT_NORMALIZATION_MAP: Record<string, string> = {
+  sarapan: "Sarapan",
+  pagi: "Sarapan",
+  "makan siang": "Makan siang",
+  siang: "Makan siang",
+  "makan malam": "Makan malam",
+  malam: "Makan malam",
+  camilan: "Camilan",
+  snack: "Camilan",
+  "snack (camilan)": "Camilan",
+  "camilan / snack": "Camilan",
+};
+
+function normalizeSlotName(rawSlot: string): string {
+  const key = (rawSlot || "").trim().toLowerCase();
+  return SLOT_NORMALIZATION_MAP[key] || "Makan siang";
+}
 
 function recalculateMealSlot(meal: Meal, items: MealItem[]): Meal {
   let totalCal = 0;
@@ -747,11 +764,13 @@ function SegmentedTabs({
 function MealCard({
   meal,
   onUpdateMeal,
+  onUpdateItemOnServer,
   onDeleteFromServer,
   onValidationError,
 }: {
   meal: Meal;
   onUpdateMeal?: (updated: Meal) => void;
+  onUpdateItemOnServer?: (item: MealItem) => void;
   onDeleteFromServer?: (id_food_log?: number) => void;
   onValidationError?: (msg: string) => void;
 }) {
@@ -807,6 +826,9 @@ function MealCard({
 
     const updatedMeal = recalculateMealSlot(meal, newItems);
     onUpdateMeal?.(updatedMeal);
+    if (newItems[idx].id_food_log) {
+      onUpdateItemOnServer?.(newItems[idx]);
+    }
     setEditingIndex(null);
     setEditError("");
   };
@@ -1041,6 +1063,7 @@ function AddFoodPanel({
   justLoggedMenuKey,
   savingLoading,
   mealsList,
+  selectedDate,
   dailyTargetCal = 1958,
   todayTotalCalories,
   apiMenusBySlot,
@@ -1058,6 +1081,7 @@ function AddFoodPanel({
     carbPer100g: number;
     fatPer100g: number;
     customDetail?: string;
+    onSuccessTotal?: (totalCal: number) => void;
   }) => Promise<boolean>;
   onLogRecommendation: (
     slotName: string,
@@ -1068,6 +1092,7 @@ function AddFoodPanel({
   justLoggedMenuKey: string | null;
   savingLoading: boolean;
   mealsList: Meal[];
+  selectedDate: string;
   dailyTargetCal?: number;
   todayTotalCalories?: number;
   apiMenusBySlot?: Record<string, MenuRecommendationItem[]>;
@@ -1104,10 +1129,12 @@ function AddFoodPanel({
   const [qaCarb, setQaCarb] = useState("");
   const [qaFat, setQaFat] = useState("");
   const [qaError, setQaError] = useState("");
-  const [qaSuccess, setQaSuccess] = useState<{
-    source: "tab" | "card";
-    message: string;
-  } | null>(null);
+  const [qaSuccess, setQaSuccess] = useState("");
+
+  useEffect(() => {
+    setQaSuccess("");
+    setQaError("");
+  }, [selectedDate]);
 
   const handleSelectMealSlot = (slot: string) => {
     setActiveMeal(slot);
@@ -1273,9 +1300,9 @@ function AddFoodPanel({
     }
   };
 
-  const handleExecuteQuickAdd = async (source: "tab" | "card" = "tab") => {
+  const handleExecuteQuickAdd = async () => {
     setQaError("");
-    setQaSuccess(null);
+    setQaSuccess("");
     setNotice("");
     const trimmedName = qaName.trim();
     if (!trimmedName) {
@@ -1323,24 +1350,35 @@ function AddFoodPanel({
       l = parsedL;
     }
 
+    const portionText = qaPortion.trim();
+    const gramMatch = portionText.match(/(\d+(?:[.,]\d+)?)\s*(?:g|gr|gram)\b/i);
+    const parsedGram = gramMatch ? parseFloat(gramMatch[1].replace(",", ".")) : NaN;
+    const effectiveBaseGram =
+      Number.isFinite(parsedGram) && parsedGram > 0 ? parsedGram : 100;
+
+    let serverUpdatedTotal: number | null = null;
     const ok = await onSubmitFoodLog({
       slotName: targetMealType,
       method: "quick_add",
       name: trimmedName,
       portionMultiplier: 1,
-      baseGram: 100,
+      baseGram: effectiveBaseGram,
       calPer100g: parsedCal,
       protPer100g: p,
       carbPer100g: k,
       fatPer100g: l,
-      customDetail: qaPortion.trim() || "Quick Add",
+      customDetail: portionText || "Quick Add",
+      onSuccessTotal: (total) => {
+        serverUpdatedTotal = total;
+      },
     });
 
     if (ok) {
       const addedCal = Math.round(parsedCal);
-      const nextTotal = Math.round((todayTotalCalories ?? 0) + addedCal);
+      const nextTotal =
+        serverUpdatedTotal ?? Math.round((todayTotalCalories ?? 0) + addedCal);
       const successMsg = `${trimmedName} (+${addedCal} kkal) berhasil disimpan ke ${targetMealType}. Today's Total: ${nextTotal.toLocaleString("id-ID")} kkal.`;
-      setQaSuccess({ source, message: successMsg });
+      setQaSuccess(successMsg);
       setQaName("");
       setQaPortion("");
       setQaCalories("");
@@ -1349,20 +1387,6 @@ function AddFoodPanel({
       setQaFat("");
       setQaError("");
     }
-  };
-
-  // --- Pintasan Barcode di panel "Cara cepat lainnya" ----------------------
-  const bukaPencarianBarcode = () => {
-    const kode = barcode.trim();
-    if (!kode) {
-      setNotice("Masukkan kode barcode terlebih dahulu.");
-      return;
-    }
-    setActiveTab("Barcode");
-    setExternalBarcodeLookup((prev) => ({
-      code: kode,
-      seq: (prev?.seq ?? 0) + 1,
-    }));
   };
 
   return (
@@ -1912,11 +1936,9 @@ function AddFoodPanel({
             fat={qaFat}
             onFatChange={setQaFat}
             errorMessage={qaError}
-            successMessage={
-              qaSuccess?.source === "tab" ? qaSuccess.message : undefined
-            }
+            successMessage={qaSuccess || undefined}
             savingLoading={savingLoading}
-            onSubmit={() => handleExecuteQuickAdd("tab")}
+            onSubmit={handleExecuteQuickAdd}
           />
         )}
 
@@ -1933,7 +1955,11 @@ function AddFoodPanel({
             </p>
             <button
               type="button"
-              onClick={() => navigate("/foto-ai")}
+              onClick={() =>
+                navigate("/foto-ai", {
+                  state: { selectedDate, selectedMealType: activeMeal },
+                })
+              }
               className={`inline-flex items-center gap-2 rounded-lg bg-[#167653] px-4 py-2.5 text-xs text-white transition-colors hover:bg-[#125f43] ${semiboldClass}`}
             >
               <Camera className="h-4 w-4" />
@@ -1947,7 +1973,6 @@ function AddFoodPanel({
             activeMeal={activeMeal}
             mealTabs={mealTabs}
             savingLoading={savingLoading}
-            externalLookup={externalBarcodeLookup}
             onSubmitBarcodeLog={onSubmitFoodLog}
             onSwitchToQuickAdd={() => setActiveTab("Quick Add")}
           />
@@ -1960,84 +1985,13 @@ function AddFoodPanel({
           </div>
         )}
       </section>
-
-      <section className="flex w-full flex-col items-start gap-[18px] rounded-[18px] border border-solid border-[#e1e7df] bg-white p-5 shadow-xs">
-        <header>
-          <h2 className={`text-lg leading-[27px] text-[#203d32] ${boldClass}`}>
-            Cara cepat lainnya
-          </h2>
-          <p className={`text-xs leading-[18px] text-[#728078] ${textClass}`}>
-            Alternatif saat makanan belum ada di katalog.
-          </p>
-        </header>
-        <QuickAddFoodForm
-          variant="card"
-          name={qaName}
-          onNameChange={setQaName}
-          portion={qaPortion}
-          onPortionChange={setQaPortion}
-          calories={qaCalories}
-          onCaloriesChange={setQaCalories}
-          mealType={qaMealType}
-          onMealTypeChange={handleSelectMealSlot}
-          protein={qaProtein}
-          onProteinChange={setQaProtein}
-          carb={qaCarb}
-          onCarbChange={setQaCarb}
-          fat={qaFat}
-          onFatChange={setQaFat}
-          errorMessage={qaError}
-          successMessage={
-            qaSuccess?.source === "card" ? qaSuccess.message : undefined
-          }
-          savingLoading={savingLoading}
-          onSubmit={() => handleExecuteQuickAdd("card")}
-        />
-        <div className="h-px w-full bg-[#e1e7df]" />
-        <div className="flex w-full flex-col items-start gap-2.5">
-          <div className="flex w-full items-center gap-3">
-            <div className="flex h-[38px] w-[38px] items-center justify-center rounded-xl bg-[#eaf3e9]">
-              <ScanBarcode className="h-[19px] w-[19px] text-[#167653]" />
-            </div>
-            <div>
-              <h3
-                className={`text-[13px] leading-[19.5px] text-[#203d32] ${semiboldClass}`}
-              >
-                Barcode kemasan
-              </h3>
-              <p
-                className={`text-[11px] leading-[16.5px] text-[#728078] ${textClass}`}
-              >
-                Pindai kode, lalu periksa nilai pada label.
-              </p>
-            </div>
-          </div>
-          <div className="flex w-full items-end gap-2.5">
-            <Field
-              label="Pintasan barcode kemasan"
-              value={barcode}
-              onChange={setBarcode}
-            />
-            <button
-              type="button"
-              onClick={bukaPencarianBarcode}
-              className={`min-h-11 rounded-[10px] border border-solid border-[#e1e7df] bg-white px-[18px] py-[11px] text-sm text-[#167653] transition-colors hover:bg-[#f0f3ec] cursor-pointer ${semiboldClass}`}
-            >
-              Cari kode
-            </button>
-          </div>
-          <p
-            className={`text-[10px] leading-[15px] text-[#728078] ${textClass}`}
-          >
-            Produk tidak ditemukan? Gunakan Quick Add di atas.
-          </p>
-        </div>
-      </section>
     </div>
   );
 }
 
 export const FoodJournalWorkspaceSection = (): ReactElement => {
+  const location = useLocation();
+  const navState = location.state as { selectedDate?: string } | null;
   const authUser = getAuthUser();
   const numericUserId = getNumericUserId(authUser);
   const [recommendationMeal, setRecommendationMeal] = useState("Makan siang");
@@ -2087,9 +2041,11 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   yesterdayObj.setDate(yesterdayObj.getDate() - 1);
   const yesterdayStr = getLocalISODate(yesterdayObj);
 
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    return localStorage.getItem("fitbite_journal_active_date") || todayStr;
-  });
+  const [selectedDate, setSelectedDate] = useState<string>(() =>
+    navState?.selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(navState.selectedDate)
+      ? navState.selectedDate
+      : todayStr
+  );
 
   const dateObj = new Date(`${selectedDate}T00:00:00`);
   const formattedDateLong = isNaN(dateObj.getTime())
@@ -2227,11 +2183,13 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
   };
 
   useEffect(() => {
+    let active = true;
     axios
       .get(
         `http://127.0.0.1:8000/api/menu-recommendations?id_user=${numericUserId}&tanggal=${selectedDate}&slot_makan=Makan%20siang`
       )
       .then((res) => {
+        if (!active) return;
         const data = res.data?.data;
         if (!data) throw new Error("Respons rekomendasi tidak valid.");
         const tdeeVal = Number(data.tdee_dinamis_kkal);
@@ -2281,9 +2239,13 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       .catch(() => {
         setSyncStatus("Gagal sinkron");
       });
+    return () => {
+      active = false;
+    };
   }, [numericUserId, selectedDate, mealsList]);
 
   useEffect(() => {
+    let active = true;
     setSyncStatus("Memuat data");
     localStorage.setItem("fitbite_journal_active_date", selectedDate);
     const initialForDate = loadMealsForDate(selectedDate);
@@ -2295,6 +2257,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         `http://127.0.0.1:8000/api/food-logs/${numericUserId}?tanggal=${selectedDate}`
       )
       .then((res) => {
+        if (!active) return;
         const dbLogs = res.data?.data;
         if (Array.isArray(dbLogs)) {
           const grouped: Record<string, MealItem[]> = {
@@ -2305,9 +2268,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           };
 
           dbLogs.forEach((row: any) => {
-            const slotKey = grouped[row.slot_makan]
-              ? row.slot_makan
-              : "Makan siang";
+            const slotKey = normalizeSlotName(row.slot_makan);
             grouped[slotKey].push({
               id_food_log: row.id_food_log,
               name: row.nama_makanan,
@@ -2341,6 +2302,9 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           "error"
         );
       });
+    return () => {
+      active = false;
+    };
   }, [numericUserId, selectedDate]);
 
   const handleUpdateMealSlot = (updatedSlot: Meal) => {
@@ -2350,6 +2314,32 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     setMealsList(newMeals);
     updateSummaryFromMeals(newMeals);
     window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
+  };
+
+  const handleUpdateItemOnServer = (item: MealItem) => {
+    if (!item.id_food_log) return;
+    const gramMatch = item.detail.match(/(\d+(?:[.,]\d+)?)\s*(?:g|gr|gram)\b/i);
+    const parsedGram = gramMatch ? Number(gramMatch[1].replace(",", ".")) : null;
+    axios
+      .put(`http://127.0.0.1:8000/api/food-logs/${item.id_food_log}`, {
+        nama_makanan: item.name,
+        kalori: Number(item.calories) || 0,
+        protein_g: item.nutrients?.[0] ?? 0,
+        karbo_g: item.nutrients?.[1] ?? 0,
+        lemak_g: item.nutrients?.[2] ?? 0,
+        ...(parsedGram && parsedGram > 0 ? { estimasi_gram: parsedGram } : {}),
+      })
+      .then(() => {
+        window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
+      })
+      .catch((err) => {
+        console.warn("Gagal memperbarui log di DB:", err);
+        showToast(
+          "Gagal Memperbarui Makanan",
+          "Perubahan makanan gagal disimpan ke server. Periksa koneksi lalu muat ulang halaman.",
+          "error"
+        );
+      });
   };
 
   const handleDeleteFromServer = (id_food_log?: number) => {
@@ -2379,6 +2369,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     carbPer100g: number;
     fatPer100g: number;
     customDetail?: string;
+    onSuccessTotal?: (totalCal: number) => void;
   }): Promise<boolean> => {
     setSavingLoading(true);
     try {
@@ -2469,8 +2460,11 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         ],
       };
 
+      const canonicalTargetSlot = normalizeSlotName(
+        savedRow?.slot_makan || payload.slotName
+      );
       const newMeals = mealsList.map((m) => {
-        if (m.name.toLowerCase() === payload.slotName.toLowerCase()) {
+        if (m.name === canonicalTargetSlot) {
           return recalculateMealSlot(m, [...m.items, newMealItem]);
         }
         return m;
@@ -2482,6 +2476,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         apiTdeeDinamis,
         response.data?.ringkasan_harian
       );
+      payload.onSuccessTotal?.(updatedTotalCal);
       flashTodayTotalDelta(Number(newMealItem.calories), newMealItem.name);
       window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
 
@@ -2516,7 +2511,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       const response = await axios.post(
         "http://127.0.0.1:8000/api/menu-recommendations/log",
         {
-          id_user: 1,
+          id_user: numericUserId,
           tanggal: selectedDate,
           slot_makan: slotName,
           id_catalog: menu.catalogUuid ?? null,
@@ -2547,9 +2542,11 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         ],
       };
 
-      const targetSlotName = savedRow?.slot_makan || slotName;
+      const targetSlotName = normalizeSlotName(
+        savedRow?.slot_makan || slotName
+      );
       const newMeals = mealsList.map((m) => {
-        if (m.name.toLowerCase() === String(targetSlotName).toLowerCase()) {
+        if (m.name === targetSlotName) {
           return recalculateMealSlot(m, [...m.items, newMealItem]);
         }
         return m;
@@ -2558,6 +2555,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
       setMealsList(newMeals);
       updateSummaryFromMeals(newMeals, apiTdeeDinamis);
       flashTodayTotalDelta(Number(newMealItem.calories), newMealItem.name);
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
       setJustLoggedMenuKey(cardKey);
       window.setTimeout(() => {
         setJustLoggedMenuKey((prev) => (prev === cardKey ? null : prev));
@@ -2662,7 +2660,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         </div>
       </header>
 
-      <div className="flex w-full flex-col gap-6 px-9 pb-7 pt-[30px]">
+      <div className="flex w-full flex-col gap-6 px-4 sm:px-6 lg:px-9 pb-7 pt-[30px]">
         <section className="flex w-full items-center justify-between gap-6">
           <div className="flex min-w-0 flex-1 flex-col gap-[5px]">
             <h1
@@ -2739,6 +2737,21 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
                 </button>
 
                 <div className="my-1 h-px w-full bg-[#e1e7df]" />
+
+                <label className="flex flex-col gap-1 text-[11px] text-[#728078]">
+                  <span>Pilih dari kalender:</span>
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    aria-label="Pilih tanggal kalender"
+                    onChange={(e) => {
+                      if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) {
+                        handleSelectDate(e.target.value);
+                      }
+                    }}
+                    className="rounded-lg border border-[#e1e7df] bg-[#f8faf6] px-2.5 py-1.5 text-xs font-medium text-[#203d32] outline-none focus:border-[#167653]"
+                  />
+                </label>
 
                 <label className="flex flex-col gap-1 text-[11px] text-[#728078]">
                   <span>Atau ketik tanggal (YYYY-MM-DD):</span>
@@ -2835,13 +2848,14 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
           </div>
         </section>
 
-        <section className="flex w-full items-start gap-6">
-          <div className="flex w-[520px] flex-col gap-4">
+        <section className="flex w-full flex-col lg:flex-row items-start gap-6">
+          <div className="flex w-full lg:w-[400px] xl:w-[500px] shrink-0 flex-col gap-4">
             {mealsList.map((meal) => (
               <MealCard
                 key={meal.name}
                 meal={meal}
                 onUpdateMeal={handleUpdateMealSlot}
+                onUpdateItemOnServer={handleUpdateItemOnServer}
                 onDeleteFromServer={handleDeleteFromServer}
                 onValidationError={(msg) =>
                   showToast("Validasi Gagal", msg, "error")
@@ -2856,7 +2870,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
               makro.
             </p>
           </div>
-          <div className="min-w-0 flex-1">
+          <div className="w-full min-w-0 flex-1">
             <AddFoodPanel
               onSubmitFoodLog={handleSubmitFoodLog}
               onLogRecommendation={handleLogRecommendedMenu}
@@ -2864,6 +2878,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
               justLoggedMenuKey={justLoggedMenuKey}
               savingLoading={savingLoading}
               mealsList={mealsList}
+              selectedDate={selectedDate}
               dailyTargetCal={apiTdeeDinamis}
               todayTotalCalories={dailySummary.totalCalNum}
               apiMenusBySlot={apiMenusBySlot}

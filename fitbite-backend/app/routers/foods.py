@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.food_catalog import FoodCatalog
 from app.models.food_log import FoodLog
+from app.schemas.food_log import SLOT_NORMALIZATION_MAP
 
 router = APIRouter(prefix="/api/foods", tags=["Katalog Makanan & Barcode (FIT-104 / FIT-153)"])
 
@@ -473,10 +474,10 @@ class BarcodeFoodLogRequest(BaseModel):
     @field_validator("slot_makan")
     @classmethod
     def validasi_slot(cls, v: str) -> str:
-        cleaned = (v or "").strip()
-        if cleaned not in _VALID_SLOTS:
+        normalized = SLOT_NORMALIZATION_MAP.get((v or "").strip().lower())
+        if not normalized:
             raise ValueError(f"Slot makan harus salah satu dari: {', '.join(sorted(_VALID_SLOTS))}")
-        return cleaned
+        return normalized
 
 
 @router.post("/barcode/log", status_code=status.HTTP_201_CREATED)

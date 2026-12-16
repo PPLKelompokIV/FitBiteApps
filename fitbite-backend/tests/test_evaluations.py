@@ -9,8 +9,11 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.models.activity_log import ActivityLog
+from app.models.body_weight_log import BodyWeightLog
+from app.models.calorie_target import CalorieTarget
 from app.models.daily_evaluation import DailyEvaluation
 from app.models.food_log import FoodLog
+from app.models.health_profile import HealthProfile
 from app.models.notification import Notification
 from app.models.water_log import WaterLog
 from app.routers import activity_logs, evaluations
@@ -160,6 +163,202 @@ def test_manual_evaluation_aggregates_saved_logs_and_notifies(api):
     )
     assert stored.status_code == 200
     assert stored.json()["data"]["skor_kepatuhan"] == evaluation["skor_kepatuhan"]
+
+
+def test_evaluation_uses_calorie_target_and_body_check_weight_for_daily_targets(api):
+    client, test_session = api
+    user_id = 44
+    target_date = date(2026, 10, 18)
+    with test_session() as db:
+        db.add(
+            HealthProfile(
+                id_user=str(user_id),
+                tanggal_lahir=date(1996, 1, 1),
+                jenis_kelamin="perempuan",
+                tinggi_badan_cm=160,
+                berat_badan_awal_kg=60,
+                target_berat_badan_kg=55,
+                tujuan_kebugaran="lose",
+                tingkat_aktivitas="ringan",
+                persetujuan_personalisasi=True,
+            )
+        )
+        db.add(
+            CalorieTarget(
+                id_user=str(user_id),
+                usia=30,
+                jenis_kelamin="perempuan",
+                tinggi_cm=160,
+                berat_kg=60,
+                tingkat_aktivitas="ringan",
+                faktor_aktivitas=1.375,
+                bmr_kcal_per_hari=1289,
+                tdee_kcal_per_hari=1772.4,
+                sasaran_kalori_kcal_per_hari=1958,
+                tujuan_kebugaran="maintain",
+            )
+        )
+        db.add(
+            BodyWeightLog(
+                id_user=user_id,
+                tanggal=target_date,
+                berat_kg=70,
+            )
+        )
+        db.add(
+            ActivityLog(
+                id_user=user_id,
+                tanggal=target_date,
+                nama_aktivitas="Bersepeda",
+                durasi_menit=30,
+                waktu_mulai="16:00",
+                met=6,
+                kalori_terbakar=220.5,
+            )
+        )
+        db.commit()
+
+    response = client.post(
+        "/api/evaluations/trigger",
+        json={"id_user": user_id, "tanggal": target_date.isoformat()},
+    )
+
+    assert response.status_code == 200
+    detail = response.json()["data"]["detail"]
+    assert detail["target_energi_dasar"] == 1958
+    assert detail["kalori_olahraga"] == 220.5
+    assert detail["target_energi"] == 2178.5
+    assert detail["target_air_dasar"] == 2450
+    assert detail["bonus_air_olahraga"] == 400
+    assert detail["target_air"] == 2850
+    rows = {
+        row["komponen"]: row["target"]
+        for row in response.json()["data"]["ringkasan_tabel"]
+    }
+    assert rows["Protein"] == "100 g"
+    assert rows["Karbohidrat"] == "190 g"
+    assert rows["Lemak"] == "60 g"
+
+
+def test_evaluation_uses_default_target_without_saved_calorie_target(api):
+    client, test_session = api
+    user_id = 45
+    target_date = date(2026, 10, 18)
+    with test_session() as db:
+        db.add(
+            HealthProfile(
+                id_user=str(user_id),
+                tanggal_lahir=date(1996, 1, 1),
+                jenis_kelamin="perempuan",
+                tinggi_badan_cm=160,
+                berat_badan_awal_kg=60,
+                target_berat_badan_kg=55,
+                tujuan_kebugaran="lose",
+                tingkat_aktivitas="ringan",
+                persetujuan_personalisasi=True,
+            )
+        )
+        db.commit()
+
+    response = client.post(
+        "/api/evaluations/trigger",
+        json={"id_user": user_id, "tanggal": target_date.isoformat()},
+    )
+
+    assert response.status_code == 200
+    detail = response.json()["data"]["detail"]
+    assert detail["target_energi_dasar"] == 1510
+    assert detail["target_energi"] == 1510
+    assert detail["target_air_dasar"] == 2100
+    assert detail["target_air"] == 2100
+
+
+def test_evaluation_uses_default_target_when_calorie_target_table_is_missing(api):
+    client, test_session = api
+    user_id = 46
+    target_date = date(2026, 10, 18)
+    with test_session() as db:
+        db.add(
+            HealthProfile(
+                id_user=str(user_id),
+                tanggal_lahir=date(2004, 10, 18),
+                jenis_kelamin="perempuan",
+                tinggi_badan_cm=160,
+                berat_badan_awal_kg=60,
+                target_berat_badan_kg=55,
+                tujuan_kebugaran="maintain",
+                tingkat_aktivitas="ringan",
+                persetujuan_personalisasi=True,
+            )
+        )
+        db.commit()
+        CalorieTarget.__table__.drop(bind=db.get_bind())
+        db.add(
+            ActivityLog(
+                id_user=user_id,
+                tanggal=target_date,
+                nama_aktivitas="Bersepeda",
+                durasi_menit=30,
+                waktu_mulai="16:00",
+                met=6,
+                kalori_terbakar=220.5,
+            )
+        )
+        db.commit()
+
+    created = client.post(
+        "/api/evaluations/trigger",
+        json={"id_user": user_id, "tanggal": target_date.isoformat()},
+    )
+    assert created.status_code == 200
+    data = created.json()["data"]
+    assert data["detail"]["target_energi_dasar"] == 1830
+    assert data["detail"]["kalori_olahraga"] == 220.5
+    assert data["detail"]["target_energi"] == 2050.5
+    energy_row = next(
+        row for row in data["ringkasan_tabel"] if row["komponen"] == "Energi"
+    )
+    assert energy_row["target"] == "2.050,5 kkal"
+    assert data["detail"]["target_air_dasar"] == 2100
+
+    fetched = client.get(f"/api/evaluations/{user_id}/{target_date.isoformat()}")
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["detail"]["target_energi_dasar"] == 1830
+
+
+def test_evaluation_uses_calorie_target_when_health_profile_table_is_missing(api):
+    client, test_session = api
+    user_id = 47
+    target_date = date(2026, 10, 18)
+    with test_session() as db:
+        db.add(
+            CalorieTarget(
+                id_user=str(user_id),
+                usia=28,
+                jenis_kelamin="perempuan",
+                tinggi_cm=160,
+                berat_kg=63.2,
+                tingkat_aktivitas="ringan",
+                faktor_aktivitas=1.375,
+                bmr_kcal_per_hari=1331,
+                tdee_kcal_per_hari=1830.1,
+                sasaran_kalori_kcal_per_hari=1830,
+                tujuan_kebugaran="maintain",
+            )
+        )
+        db.commit()
+        HealthProfile.__table__.drop(bind=db.get_bind())
+
+    created = client.post(
+        "/api/evaluations/trigger",
+        json={"id_user": user_id, "tanggal": target_date.isoformat()},
+    )
+    assert created.status_code == 200
+    assert created.json()["data"]["detail"]["target_energi_dasar"] == 1830
+
+    fetched = client.get(f"/api/evaluations/{user_id}/{target_date.isoformat()}")
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["detail"]["target_energi_dasar"] == 1830
 
 
 def test_manual_evaluation_uses_zero_for_missing_logs(api):

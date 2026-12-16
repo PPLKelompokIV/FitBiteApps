@@ -20,6 +20,7 @@ import {
   getNumericUserId,
 } from "../utils/auth";
 import { MemberHeaderActions } from "../components/MemberHeaderActions";
+import { loadCalorieTarget } from "../calorieTargets";
 
 const API_BASE = "http://127.0.0.1:8000";
 
@@ -115,21 +116,6 @@ const dayClasses: Record<string, string> = {
   good: "bg-[#eaf3e9] text-[#203d32] after:bg-[#167653]",
   low: "bg-[#fbf2e2] text-[#203d32] after:bg-[#a86c24]",
   high: "bg-[#fcf0ed] text-[#203d32] after:bg-[#b15348]",
-};
-
-const DEFAULT_DETAIL: EvaluationDetail = {
-  target_energi_dasar: 1700,
-  kalori_olahraga: 0,
-  target_energi: 1700,
-  aktual_energi: 0,
-  target_air_dasar: 2240,
-  bonus_air_olahraga: 0,
-  target_air: 2240,
-  aktual_air: 0,
-  jumlah_log_makan: 0,
-  jumlah_log_aktivitas: 0,
-  durasi_olahraga: 0,
-  jumlah_log_air: 0,
 };
 
 const Card = ({
@@ -396,10 +382,27 @@ export const JournalEvaluationSection = () => {
     setError("");
     setNotice("");
     try {
+      let targetEnergi: number | undefined;
+      let targetLoadFailed = false;
+      try {
+        const calorieTarget = await loadCalorieTarget();
+        const value = Number(calorieTarget.sasaran_kalori_kcal_per_hari);
+        if (Number.isFinite(value) && value > 0) {
+          targetEnergi = value;
+        }
+      } catch (targetError: unknown) {
+        targetLoadFailed = true;
+        console.warn("Target kalori profil tidak tersedia untuk evaluasi.", targetError);
+      }
+
       const response = await fetch(`${API_BASE}/api/evaluations/trigger`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id_user: USER_ID, tanggal: selectedDate }),
+        body: JSON.stringify({
+          id_user: USER_ID,
+          tanggal: selectedDate,
+          ...(targetEnergi !== undefined ? { target_energi: targetEnergi } : {}),
+        }),
       });
       const result = await readJson<
         ApiEnvelope<Evaluation> & { notifikasi?: { pesan: string } }
@@ -413,11 +416,14 @@ export const JournalEvaluationSection = () => {
         : result.message ??
           result.notifikasi?.pesan ??
           "Evaluasi berhasil disimpan dan notifikasi dibuat.";
+      const finalMessage = targetLoadFailed
+        ? `${messageText} Target profil tidak berhasil dimuat; evaluasi memakai target dasar backend.`
+        : messageText;
 
-      setNotice(messageText);
+      setNotice(finalMessage);
       showToast(
         isKosong ? "Data Belum Lengkap" : "Evaluasi Malam Tersimpan",
-        messageText,
+        finalMessage,
         isKosong ? "warning" : "success"
       );
       setCalendarReload((current) => current + 1);
@@ -477,7 +483,7 @@ export const JournalEvaluationSection = () => {
       (Number(evaluation.detail?.aktual_energi ?? 0) === 0 &&
         Number(evaluation.detail?.aktual_air ?? 0) === 0));
 
-  const safeDetail = evaluation?.detail ?? DEFAULT_DETAIL;
+  const safeDetail = evaluation?.detail;
   const safeRows = evaluation?.ringkasan_tabel ?? [];
   const safeSuggestions = evaluation?.saran_korektif ?? [];
 
@@ -894,12 +900,14 @@ export const JournalEvaluationSection = () => {
                       </div>
                     </>
                   )}
-                  <p className="text-[10px] leading-[15px] text-[#728078]">
-                    Target energi {safeDetail.target_energi_dasar} kkal dasar +{" "}
-                    {safeDetail.kalori_olahraga} kkal aktivitas. Target air{" "}
-                    {safeDetail.target_air_dasar} ml dasar +{" "}
-                    {safeDetail.bonus_air_olahraga} ml bonus aktivitas.
-                  </p>
+                  {safeDetail && (
+                    <p className="text-[10px] leading-[15px] text-[#728078]">
+                      Target energi {safeDetail.target_energi_dasar} kkal dasar +{" "}
+                      {safeDetail.kalori_olahraga} kkal aktivitas. Target air{" "}
+                      {safeDetail.target_air_dasar} ml dasar +{" "}
+                      {safeDetail.bonus_air_olahraga} ml bonus aktivitas.
+                    </p>
+                  )}
                 </>
               ) : (
                 <div className="flex w-full flex-col gap-2 rounded-xl border border-[#e1e7df] bg-[#f6f7f2] p-5">

@@ -463,18 +463,43 @@ class MealItemInput(BaseModel):
 
 
 class MealLogRequest(BaseModel):
+    id_user: int = Field(default=1, gt=0)
     date: str
-    meal_slot: Literal["Sarapan", "Makan siang", "Makan malam", "Camilan"]
+    meal_slot: str
     time: str = ""
     method: Literal["foto_ai", "katalog", "barcode", "quick_add", "manual"] = "foto_ai"
     items: list[MealItemInput]
     macros: str | None = None
 
 
+def _extract_gram_from_portion(portion_text: str) -> float:
+    match = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:g|gr|gram)\b", portion_text or "", re.I)
+    if match:
+        try:
+            val = float(match.group(1).replace(",", "."))
+            if val > 0:
+                return round(val, 1)
+        except ValueError:
+            pass
+    return 100.0
+
+
 @app.post("/api/meals/log", tags=["Food Log (FIT-33 / FIT-35)"])
-def save_meal_log(payload: MealLogRequest):
+def save_meal_log(payload: MealLogRequest, db: Session = Depends(get_db)):
     """Menyimpan atau memperbarui log makanan pada slot tertentu untuk tanggal tertentu."""
-    date_key = payload.date
+    canonical_slot = SLOT_NORMALIZATION_MAP.get((payload.meal_slot or "").strip().lower())
+    if not canonical_slot:
+        raise HTTPException(
+            status_code=422,
+            detail="Slot makan harus salah satu dari: Sarapan, Makan siang, Makan malam, Camilan.",
+        )
+
+    try:
+        parsed_date = datetime.date.fromisoformat(payload.date)
+    except ValueError:
+        parsed_date = datetime.date.today()
+
+    date_key = parsed_date.isoformat()
     if date_key not in meal_logs_db:
         meal_logs_db[date_key] = {}
 
@@ -484,6 +509,7 @@ def save_meal_log(payload: MealLogRequest):
     total_l = 0.0
 
     items_list = []
+    created_logs: list[FoodLog] = []
     for it in payload.items:
         try:
             cal = max(0.0, float(str(it.calories).replace(",", ".")))
@@ -521,6 +547,27 @@ def save_meal_log(payload: MealLogRequest):
             }
         )
 
+        new_food_log = FoodLog(
+            id_user=payload.id_user,
+            id_catalog=None,
+            tanggal=parsed_date,
+            slot_makan=canonical_slot,
+            metode_input=payload.method,
+            nama_makanan=it.name.strip()[:120],
+            estimasi_gram=_extract_gram_from_portion(it.portion or it.detail),
+            kalori=round(cal, 1),
+            protein_g=round(p, 1),
+            karbo_g=round(k, 1),
+            lemak_g=round(l_val, 1),
+            foto_url=None,
+        )
+        db.add(new_food_log)
+        created_logs.append(new_food_log)
+
+    db.commit()
+    for log_row in created_logs:
+        db.refresh(log_row)
+
     if total_p == 0.0 and total_k == 0.0 and total_l == 0.0 and payload.macros:
         m = re.search(
             r"Protein\s+([-\d.,]+)\s*g.*?Karbo\s+([-\d.,]+)\s*g.*?Lemak\s+([-\d.,]+)\s*g",
@@ -542,7 +589,7 @@ def save_meal_log(payload: MealLogRequest):
     )
 
     slot_data = {
-        "name": payload.meal_slot,
+        "name": canonical_slot,
         "time": payload.time or "12.00 WIB",
         "calories": f"{int(round(total_calories))} kkal",
         "items": items_list,
@@ -554,13 +601,14 @@ def save_meal_log(payload: MealLogRequest):
         "method": payload.method,
     }
 
-    meal_logs_db[date_key][payload.meal_slot] = slot_data
+    meal_logs_db[date_key][canonical_slot] = slot_data
 
     return {
         "success": True,
-        "message": f"Log makanan {payload.meal_slot} berhasil disimpan.",
+        "message": f"Log makanan {canonical_slot} berhasil disimpan.",
         "date": date_key,
         "data": slot_data,
+        "food_log_ids": [row.id_food_log for row in created_logs],
     }
 
 
