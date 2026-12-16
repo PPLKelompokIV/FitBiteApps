@@ -65,6 +65,7 @@ from app.services.web_push import (
 load_dotenv()
 
 ROUTER_API_KEY = os.getenv("ROUTER_API_KEY", "")
+ROUTER_BACKUP_API_KEY = os.getenv("ROUTER_BACKUP_API_KEY", "").strip()
 ROUTER_BASE_URL = os.getenv(
     "ROUTER_BASE_URL",
     "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -315,35 +316,58 @@ async def analyze_food_snap(file: UploadFile = File(...)):
             "Gunakan Bahasa Indonesia untuk nama dan detail makanan."
         )
 
-        payload = {
-            "model": ROUTER_VISION_MODEL,
-            "stream": False,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": prompt},
-                        {"type": "image_url", "image_url": {"url": data_url}},
+        candidate_models = [ROUTER_VISION_MODEL]
+        if (
+            "generativelanguage.googleapis.com" in ROUTER_BASE_URL
+            and ROUTER_VISION_MODEL != "gemini-2.5-flash-lite"
+        ):
+            candidate_models.append("gemini-2.5-flash-lite")
+
+        candidate_keys = [ROUTER_API_KEY]
+        if ROUTER_BACKUP_API_KEY and ROUTER_BACKUP_API_KEY != ROUTER_API_KEY:
+            candidate_keys.append(ROUTER_BACKUP_API_KEY)
+
+        response = None
+        used_model = ROUTER_VISION_MODEL
+        for model_name in candidate_models:
+            for api_key in candidate_keys:
+                payload = {
+                    "model": model_name,
+                    "stream": False,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": prompt},
+                                {"type": "image_url", "image_url": {"url": data_url}},
+                            ],
+                        }
                     ],
+                    "temperature": 0.1,
                 }
-            ],
-            "temperature": 0.1,
-        }
+                response = requests.post(
+                    f"{ROUTER_BASE_URL}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                    timeout=45,
+                )
+                used_model = model_name
+                if response.status_code == 200 or response.status_code not in (429, 503):
+                    break
+            if response is not None and (
+                response.status_code == 200 or response.status_code not in (429, 503)
+            ):
+                break
 
-        response = requests.post(
-            f"{ROUTER_BASE_URL}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {ROUTER_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=45,
-        )
-
-        if response.status_code != 200:
+        if response is None or response.status_code != 200:
+            status_code = response.status_code if response is not None else 503
+            body_text = response.text if response is not None else "Tidak ada respons."
             raise HTTPException(
-                status_code=response.status_code,
-                detail=f"Layanan 9Router merespons dengan status {response.status_code}: {response.text}",
+                status_code=status_code,
+                detail=f"Layanan 9Router merespons dengan status {status_code}: {body_text}",
             )
 
         resp_json = response.json()
@@ -372,7 +396,7 @@ async def analyze_food_snap(file: UploadFile = File(...)):
         return {
             "success": True,
             "filename": file.filename,
-            "model_used": ROUTER_VISION_MODEL,
+            "model_used": used_model,
             "items": formatted_items,
         }
 
