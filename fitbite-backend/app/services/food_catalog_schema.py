@@ -1,4 +1,4 @@
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, inspect, text
 
 
 _DEFAULT_FOOD_CATALOG = (
@@ -52,11 +52,27 @@ def ensure_food_catalog_schema(engine: Engine) -> None:
                     lemak_g NUMERIC(6, 2) NOT NULL DEFAULT 0 CHECK (lemak_g >= 0),
                     serat_g NUMERIC(6, 2) DEFAULT 0 CHECK (serat_g >= 0),
                     barcode VARCHAR(50) UNIQUE,
+                    aktif BOOLEAN NOT NULL DEFAULT TRUE,
+                    verifikasi VARCHAR(30) NOT NULL DEFAULT 'Terverifikasi',
+                    sumber VARCHAR(150) NOT NULL DEFAULT 'Katalog referensi',
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
                 )
                 """
             )
         )
+        columns = {column["name"] for column in inspect(connection).get_columns("food_catalog")}
+        migrations = {
+            "aktif": "BOOLEAN NOT NULL DEFAULT TRUE",
+            "verifikasi": "VARCHAR(30) NOT NULL DEFAULT 'Terverifikasi'",
+            "sumber": "VARCHAR(150) NOT NULL DEFAULT 'Katalog referensi'",
+        }
+        for column_name, definition in migrations.items():
+            if column_name not in columns:
+                connection.execute(
+                    text(
+                        f"ALTER TABLE food_catalog ADD COLUMN {column_name} {definition}"
+                    )
+                )
         connection.execute(
             text(
                 """

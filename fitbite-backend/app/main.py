@@ -19,6 +19,7 @@ from app.database import Base, engine, get_db
 from app.models import journal
 from app.routers import (
     activity_logs,
+    admin_activities,
     admin_foods,
     admin_users,
     analytics,
@@ -104,6 +105,7 @@ app.add_middleware(
 
 for router_module in (
     activity_logs,
+    admin_activities,
     admin_foods,
     admin_users,
     analytics,

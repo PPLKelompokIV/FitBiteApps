@@ -27,7 +27,8 @@ def api():
                     nama_aktivitas TEXT NOT NULL,
                     kategori TEXT NOT NULL,
                     nilai_met REAL NOT NULL,
-                    deskripsi TEXT
+                    deskripsi TEXT,
+                    aktif BOOLEAN NOT NULL DEFAULT TRUE
                 )
                 """
             )

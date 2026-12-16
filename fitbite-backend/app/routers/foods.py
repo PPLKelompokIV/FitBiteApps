@@ -2,6 +2,7 @@ from datetime import date
 import re
 import time
 from typing import Optional
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
@@ -125,7 +126,7 @@ def search_food_catalog(
     )
     cal_per_100g_expr = (FoodCatalog.kalori * 100.0) / safe_gram
 
-    query = db.query(FoodCatalog)
+    query = db.query(FoodCatalog).filter(FoodCatalog.aktif.is_(True))
 
     if keyword:
         escaped_kw = _escape_like(keyword)
@@ -221,7 +222,7 @@ def search_food_catalog(
                 "serat_per_100g": _per_100g(serat_sajian, berat),
                 "barcode": row.barcode,
                 "sumber": "Produk Kemasan" if row.barcode else "Katalog Lokal",
-                "verified": True,
+                "verified": row.verifikasi == "Terverifikasi",
             }
         )
 
@@ -279,6 +280,7 @@ def _serialize_catalog_barcode_item(row: FoodCatalog, source: str = "food_catalo
         "serat_per_100g": _per_100g(serat_sajian, berat),
         "source": source,
         "sumber": "Katalog Lokal" if source == "food_catalog" else "Open Food Facts",
+        "verified": row.verifikasi == "Terverifikasi",
     }
 
 
@@ -388,6 +390,11 @@ def cariByBarcode(barcode: str, db: Session = Depends(get_db)):
 
     local_item = db.query(FoodCatalog).filter(FoodCatalog.barcode == kode).first()
     if local_item is not None:
+        if not local_item.aktif:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Produk dengan barcode ini sedang tidak aktif di katalog.",
+            )
         return {
             "status": "success",
             "source": "food_catalog",
@@ -404,6 +411,7 @@ def cariByBarcode(barcode: str, db: Session = Depends(get_db)):
     cached_id_catalog: Optional[str] = None
     try:
         cached_row = FoodCatalog(
+            id_catalog=str(uuid4()),
             nama_makanan=off_data["nama_makanan"],
             kategori=off_data["kategori"],
             ukuran_sajian=off_data["ukuran_sajian"],
@@ -414,6 +422,9 @@ def cariByBarcode(barcode: str, db: Session = Depends(get_db)):
             lemak_g=off_data["lemak_per_sajian"],
             serat_g=off_data["serat_per_sajian"],
             barcode=kode,
+            aktif=True,
+            verifikasi="Terverifikasi",
+            sumber="Open Food Facts",
         )
         db.add(cached_row)
         db.commit()

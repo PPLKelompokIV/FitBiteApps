@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, Numeric, String, text
+from sqlalchemy import Boolean, Column, DateTime, Numeric, String, text
 from sqlalchemy.dialects.postgresql import UUID
 
 from app.database import Base
@@ -24,4 +24,11 @@ class FoodCatalog(Base):
     lemak_g = Column(Numeric(6, 2), nullable=False, default=0.0)
     serat_g = Column(Numeric(6, 2), nullable=True, default=0.0)
     barcode = Column(String(50), unique=True, nullable=True)
+    aktif = Column(Boolean, nullable=False, server_default=text("TRUE"))
+    verifikasi = Column(
+        String(30), nullable=False, server_default=text("'Terverifikasi'")
+    )
+    sumber = Column(
+        String(150), nullable=False, server_default=text("'Katalog referensi'")
+    )
     created_at = Column(DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP"))

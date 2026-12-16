@@ -346,6 +346,7 @@ def rekomendasiMenu(
                     COALESCE(serat_g, 0) AS serat_g, barcode
                 FROM food_catalog
                 WHERE kalori > 0
+                  AND aktif = TRUE
                 ORDER BY kalori ASC, nama_makanan ASC
                 """
             )
@@ -471,6 +472,7 @@ def catatMenuRekomendasi(
                     kalori, protein_g, karbohidrat_g, lemak_g
                 FROM food_catalog
                 WHERE CAST(id_catalog AS TEXT) = :id_catalog
+                  AND aktif = TRUE
                 LIMIT 1
                 """
             ),
