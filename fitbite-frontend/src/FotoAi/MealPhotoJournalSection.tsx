@@ -114,6 +114,7 @@ export const MealPhotoJournalSection = (): ReactElement => {
   const [selectedMealType, setSelectedMealType] = useState(initialMealType);
   const [checked, setChecked] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("Belum disinkronkan");
   const [rows, setRows] = useState<Meal[]>(initialMeals);
   const [isSaving, setIsSaving] = useState(false);
@@ -328,9 +329,13 @@ export const MealPhotoJournalSection = (): ReactElement => {
         })),
       });
       setSyncStatus("Data tersimpan");
+      window.dispatchEvent(new Event("fitbite-dashboard-refresh"));
     } catch (err) {
       setSyncStatus("Gagal sinkron");
-      console.warn("Gagal simpan ke backend /api/meals/log, fallback ke storage lokal:", err);
+      console.warn("Gagal simpan ke backend /api/food-logs, fallback ke storage lokal:", err);
+      setAnalysisError("Gagal menyimpan ke server. Data disimpan sementara secara lokal.");
+    } finally {
+      setIsSaving(false);
     }
 
     setSaved(true);
