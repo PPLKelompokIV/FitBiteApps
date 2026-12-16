@@ -161,6 +161,13 @@ export const MealPhotoJournalSection = (): ReactElement => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isCameraActive || !streamRef.current || !videoRef.current) return;
+    const videoEl = videoRef.current;
+    videoEl.srcObject = streamRef.current;
+    void videoEl.play().catch(() => undefined);
+  }, [isCameraActive]);
+
   const bukaKamera = async () => {
     setCameraError(null);
     setAnalysisError(null);
@@ -169,17 +176,16 @@ export const MealPhotoJournalSection = (): ReactElement => {
       if (!mediaDevices?.getUserMedia) {
         throw new Error("Kamera tidak tersedia");
       }
-      const stream = await mediaDevices.getUserMedia({
-        video: { facingMode: "environment" },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+        });
+      } catch {
+        stream = await mediaDevices.getUserMedia({ video: true });
+      }
       streamRef.current = stream;
       setIsCameraActive(true);
-      window.setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => undefined);
-        }
-      }, 0);
     } catch {
       setCameraError(
         "Izin kamera ditolak. Gunakan tombol Unggah foto untuk memilih dari galeri/penyimpanan."
@@ -190,11 +196,14 @@ export const MealPhotoJournalSection = (): ReactElement => {
 
   const ambilFotoKamera = () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || video.readyState < 2 || video.videoWidth === 0) {
+      setCameraError("Kamera masih menyiapkan gambar. Tunggu sebentar lalu coba klik Ambil Foto lagi.");
+      return;
+    }
 
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
     canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
 
     canvas.toBlob(
