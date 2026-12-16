@@ -117,7 +117,6 @@ export const MealPhotoJournalSection = (): ReactElement => {
   const [isSaving, setIsSaving] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("Belum disinkronkan");
   const [rows, setRows] = useState<Meal[]>(initialMeals);
-  const [isSaving, setIsSaving] = useState(false);
   
   // Tanggal & waktu default otomatis mengikuti hari dan jam saat ini (zona waktu lokal)
   const now = new Date();
