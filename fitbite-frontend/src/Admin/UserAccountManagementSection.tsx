@@ -511,7 +511,7 @@ export const UserAccountManagementSection: React.FC = () => {
                           setPage(1);
                         }}
                         aria-label="Cari nama, email, atau ID akun"
-                        placeholder="Cari nama, email, atau ID akun..."
+                        placeholder="Cari nama, email, ID, peran, status, atau tanggal..."
                         className={`${inputCls} pr-9 transition-shadow focus:shadow-sm`}
                       />
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4a7060] pointer-events-none">

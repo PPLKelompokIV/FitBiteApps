@@ -268,8 +268,48 @@ const ActivitiesPage: React.FC = () => {
   };
 
   const filtered = activities.filter(a => {
-    const q = search.toLowerCase();
-    const matchSearch = a.nama.toLowerCase().includes(q) || a.kategori.toLowerCase().includes(q);
+    const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const metFormatted = fmtMet(a.met);
+    const metDot = metFormatted.replace(',', '.');
+    const metInt = Number.isInteger(a.met) ? String(a.met) : '';
+    const baseHaystack = [
+      a.nama,
+      a.kategori,
+      a.kategoriEnergi,
+      String(a.met),
+      metFormatted,
+      metDot,
+      metInt,
+      `${a.met} met`,
+      `${metFormatted} met`,
+      `${metDot} met`,
+      `${a.met}met`,
+      `${metFormatted}met`,
+      `${metDot}met`,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    const statusText = a.aktif ? 'aktif active' : 'nonaktif inactive';
+    const fullHaystack = `${baseHaystack} ${statusText}`;
+
+    const matchSearch =
+      tokens.length === 0 ||
+      tokens.every((token) => {
+        if (token === 'aktif' || token === 'active') {
+          return a.aktif || baseHaystack.includes(token);
+        }
+        if (token === 'nonaktif' || token === 'inactive') {
+          return !a.aktif || baseHaystack.includes(token);
+        }
+        const altComma = token.replace(/\./g, ',');
+        const altDot = token.replace(/,/g, '.');
+        return (
+          fullHaystack.includes(token) ||
+          fullHaystack.includes(altComma) ||
+          fullHaystack.includes(altDot)
+        );
+      });
     const matchKategori = filterKategori === 'semua' || a.kategori === filterKategori;
     const matchStatus = filterStatus === 'Semua' || (filterStatus === 'Aktif' ? a.aktif : !a.aktif);
     return matchSearch && matchKategori && matchStatus;
@@ -389,7 +429,7 @@ const ActivitiesPage: React.FC = () => {
                         <div className="relative">
                           <input
                             type="text"
-                            placeholder="Cari nama aktivitas..."
+                            placeholder="Cari nama, kategori, energi, MET, atau status..."
                             value={search}
                             onChange={e => { setSearch(e.target.value); setPage(1); }}
                             className={`${inputCls} pr-9 transition-shadow focus:shadow-sm`}

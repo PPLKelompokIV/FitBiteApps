@@ -54,15 +54,145 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+_CATEGORY_SEARCH_SYNONYMS: dict[str, str] = {
+    "pokok": "makanan pokok",
+    "lauk": "lauk pauk",
+    "sayur": "sayuran",
+    "buah": "buah-buahan",
+    "camilan": "snack",
+}
+
+
 def _per_100g(raw_value: float, berat_gram: float) -> float:
     if berat_gram <= 0:
         return round(raw_value, 1)
     return round((raw_value * 100.0) / berat_gram, 1)
 
 
+def _num_search_tokens(value: float, unit: str = "") -> list[str]:
+    """Hasilkan representasi angka (titik, koma, bulat, dan dengan satuan) untuk pencarian."""
+    rounded_1 = round(value, 1)
+    rounded_0 = round(value)
+    dot_1 = f"{rounded_1:.1f}"
+    comma_1 = dot_1.replace(".", ",")
+    int_str = str(rounded_0)
+
+    tokens = [dot_1, comma_1, int_str]
+    if float(int(rounded_1)) == rounded_1:
+        tokens.append(str(int(rounded_1)))
+
+    if unit:
+        for num in (dot_1, comma_1, int_str):
+            tokens.append(f"{num}{unit}")
+            tokens.append(f"{num} {unit}")
+    return tokens
+
+
+def _build_catalog_search_haystack(row: FoodCatalog) -> tuple[str, str]:
+    """Bangun teks pencarian multi-atribut untuk 1 baris food_catalog.
+
+    Mengembalikan tuple (non_verif_haystack, full_haystack) agar kata kunci
+    'terverifikasi' tidak salah mencocokkan item yang belum terverifikasi.
+    """
+    berat = float(row.berat_gram) if row.berat_gram and float(row.berat_gram) > 0 else 100.0
+    kalori_sajian = float(row.kalori or 0.0)
+    protein_sajian = float(row.protein_g or 0.0)
+    karbo_sajian = float(row.karbohidrat_g or 0.0)
+    lemak_sajian = float(row.lemak_g or 0.0)
+    serat_sajian = float(row.serat_g or 0.0)
+
+    kalori_100 = _per_100g(kalori_sajian, berat)
+    protein_100 = _per_100g(protein_sajian, berat)
+    karbo_100 = _per_100g(karbo_sajian, berat)
+    lemak_100 = _per_100g(lemak_sajian, berat)
+    serat_100 = _per_100g(serat_sajian, berat)
+
+    kategori_str = (row.kategori or "").strip()
+    kategori_syn = _CATEGORY_SEARCH_SYNONYMS.get(kategori_str.lower(), "")
+    ukuran_str = (row.ukuran_sajian or f"{round(berat)} g").strip()
+    sumber_label = "produk kemasan kemasan barcode" if row.barcode else "katalog lokal lokal"
+    sumber_col = (getattr(row, "sumber", None) or "").strip()
+
+    parts: list[str] = [
+        row.nama_makanan or "",
+        kategori_str,
+        kategori_syn,
+        ukuran_str,
+        row.barcode or "",
+        sumber_label,
+        sumber_col,
+        *_num_search_tokens(berat, "g"),
+        *_num_search_tokens(kalori_100, "kkal"),
+        *_num_search_tokens(kalori_sajian, "kkal"),
+        "protein",
+        *_num_search_tokens(protein_100, "g"),
+        *_num_search_tokens(protein_sajian, "g"),
+        "karbo karbohidrat",
+        *_num_search_tokens(karbo_100, "g"),
+        *_num_search_tokens(karbo_sajian, "g"),
+        "lemak",
+        *_num_search_tokens(lemak_100, "g"),
+        *_num_search_tokens(lemak_sajian, "g"),
+        "serat",
+        *_num_search_tokens(serat_100, "g"),
+        *_num_search_tokens(serat_sajian, "g"),
+    ]
+    non_verif_haystack = " ".join(p for p in parts if p).lower()
+    verif_str = (row.verifikasi or "").strip()
+    is_verified = verif_str == "Terverifikasi"
+    verif_tokens = "terverifikasi verified" if is_verified else f"{verif_str} perlu tinjau unverified"
+    full_haystack = f"{non_verif_haystack} {verif_tokens}".lower()
+    return non_verif_haystack, full_haystack
+
+
+def _matches_catalog_search(row: FoodCatalog, keyword: str) -> bool:
+    tokens = keyword.strip().lower().split()
+    if not tokens:
+        return True
+
+    non_verif_haystack, full_haystack = _build_catalog_search_haystack(row)
+    is_verified = (row.verifikasi or "").strip() == "Terverifikasi"
+
+    for token in tokens:
+        if token in ("terverifikasi", "verified"):
+            if not (is_verified or token in non_verif_haystack):
+                return False
+            continue
+        if token in ("unverified",):
+            if not ((not is_verified) or token in non_verif_haystack):
+                return False
+            continue
+        alt_comma = token.replace(".", ",")
+        alt_dot = token.replace(",", ".")
+        if (
+            token not in full_haystack
+            and alt_comma not in full_haystack
+            and alt_dot not in full_haystack
+        ):
+            return False
+    return True
+
+
+def _catalog_search_priority(row: FoodCatalog, keyword: str) -> int:
+    name_lower = (row.nama_makanan or "").lower()
+    kw_lower = keyword.strip().lower()
+    if name_lower.startswith(kw_lower):
+        return 0
+    if kw_lower in name_lower:
+        return 1
+    tokens = kw_lower.split()
+    if tokens and all(t in name_lower for t in tokens):
+        return 2
+    return 3
+
+
 @router.get("/search")
 def search_food_catalog(
-    q: Optional[str] = Query(default=None, max_length=120, description="Kata kunci nama makanan"),
+    q: Optional[str] = Query(
+        default=None,
+        max_length=120,
+        description="Kata kunci pencarian (nama, kategori, kalori, makro, porsi, barcode, sumber, atau verifikasi)",
+    ),
     kategori: Optional[str] = Query(default=None, max_length=50, description="Filter kategori makanan"),
     kalori_range: Optional[str] = Query(
         default=None,
@@ -128,10 +258,6 @@ def search_food_catalog(
 
     query = db.query(FoodCatalog).filter(FoodCatalog.aktif.is_(True))
 
-    if keyword:
-        escaped_kw = _escape_like(keyword)
-        query = query.filter(FoodCatalog.nama_makanan.ilike(f"%{escaped_kw}%", escape="\\"))
-
     if normalized_category:
         query = query.filter(func.lower(FoodCatalog.kategori) == normalized_category.lower())
 
@@ -179,24 +305,31 @@ def search_food_catalog(
             }
 
     if keyword:
-        prefix_pattern = f"{_escape_like(keyword)}%"
-        priority_expr = case(
-            (FoodCatalog.nama_makanan.ilike(prefix_pattern, escape="\\"), 0),
-            else_=1,
-        )
-        rows = (
-            query.order_by(priority_expr.asc(), FoodCatalog.nama_makanan.asc())
-            .limit(limit)
-            .all()
-        )
+        candidate_rows = query.all()
+        matched_rows = [row for row in candidate_rows if _matches_catalog_search(row, keyword)]
+        if normalized_source == "sering_dicatat" and frequent_counts:
+            matched_rows.sort(
+                key=lambda row: (
+                    -frequent_counts.get(row.nama_makanan.lower(), 0),
+                    _catalog_search_priority(row, keyword),
+                    row.nama_makanan.lower(),
+                )
+            )
+        else:
+            matched_rows.sort(
+                key=lambda row: (
+                    _catalog_search_priority(row, keyword),
+                    row.nama_makanan.lower(),
+                )
+            )
+        rows = matched_rows[:limit]
     else:
         rows = query.order_by(FoodCatalog.nama_makanan.asc()).limit(limit).all()
-
-    if normalized_source == "sering_dicatat" and frequent_counts:
-        rows = sorted(
-            rows,
-            key=lambda row: (-frequent_counts.get(row.nama_makanan.lower(), 0), row.nama_makanan.lower()),
-        )
+        if normalized_source == "sering_dicatat" and frequent_counts:
+            rows = sorted(
+                rows,
+                key=lambda row: (-frequent_counts.get(row.nama_makanan.lower(), 0), row.nama_makanan.lower()),
+            )
 
     results = []
     for row in rows:
