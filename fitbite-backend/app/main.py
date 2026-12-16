@@ -345,15 +345,16 @@ async def analyze_food_snap(file: UploadFile = File(...)):
         candidate_models = [ROUTER_VISION_MODEL]
         if (
             "generativelanguage.googleapis.com" in ROUTER_BASE_URL
-            and ROUTER_VISION_MODEL != "gemini-2.5-flash-lite"
+            and ROUTER_VISION_MODEL != "gemini-3.5-flash-lite"
         ):
-            candidate_models.append("gemini-2.5-flash-lite")
+            candidate_models.append("gemini-3.5-flash-lite")
 
         candidate_keys = [ROUTER_API_KEY]
         if ROUTER_BACKUP_API_KEY and ROUTER_BACKUP_API_KEY != ROUTER_API_KEY:
             candidate_keys.append(ROUTER_BACKUP_API_KEY)
 
         response = None
+        last_error_response = None
         used_model = ROUTER_VISION_MODEL
         for model_name in candidate_models:
             for api_key in candidate_keys:
@@ -381,22 +382,33 @@ async def analyze_food_snap(file: UploadFile = File(...)):
                     timeout=45,
                 )
                 used_model = model_name
-                if response.status_code == 200 or response.status_code not in (429, 503):
+                if response.status_code == 200:
+                    break
+                last_error_response = response
+                is_fallback_model = model_name != ROUTER_VISION_MODEL
+                if response.status_code not in (429, 503) and not (
+                    is_fallback_model and response.status_code == 404
+                ):
                     break
             if response is not None and (
-                response.status_code == 200 or response.status_code not in (429, 503)
+                response.status_code == 200
+                or (
+                    response.status_code not in (429, 503)
+                    and not (model_name != ROUTER_VISION_MODEL and response.status_code == 404)
+                )
             ):
                 break
 
-        if response is None or response.status_code != 200:
-            status_code = response.status_code if response is not None else 503
-            body_text = response.text if response is not None else "Tidak ada respons."
+        final_response = response if (response is not None and response.status_code == 200) else (last_error_response or response)
+        if final_response is None or final_response.status_code != 200:
+            status_code = final_response.status_code if final_response is not None else 503
+            body_text = final_response.text if final_response is not None else "Tidak ada respons."
             raise HTTPException(
                 status_code=status_code,
                 detail=f"Layanan 9Router merespons dengan status {status_code}: {body_text}",
             )
 
-        resp_json = response.json()
+        resp_json = final_response.json()
         ai_content = resp_json["choices"][0]["message"]["content"]
         parsed_data = parse_ai_json_response(ai_content)
         raw_items = parsed_data.get("items", [])
