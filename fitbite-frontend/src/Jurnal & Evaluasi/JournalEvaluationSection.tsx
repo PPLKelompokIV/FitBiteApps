@@ -19,6 +19,7 @@ import {
   getAuthUser,
   getNumericUserId,
 } from "../utils/auth";
+import { formatCalories } from "../utils/formatCalories";
 import { MemberHeaderActions } from "../components/MemberHeaderActions";
 import { loadCalorieTarget } from "../calorieTargets";
 
@@ -996,7 +997,7 @@ export const JournalEvaluationSection = () => {
                       </p>
                     </div>
                     <strong className="text-xs text-[#203d32]">
-                      {Math.round(log.kalori)} kkal
+                      {formatCalories(log.kalori)} kkal
                     </strong>
                   </div>
                 ))}
@@ -1040,7 +1041,7 @@ export const JournalEvaluationSection = () => {
                       </p>
                     </div>
                     <strong className="text-xs text-[#203d32]">
-                      {Math.round(log.kalori_terbakar)} kkal
+                      {formatCalories(log.kalori_terbakar)} kkal
                     </strong>
                   </div>
                 ))}
