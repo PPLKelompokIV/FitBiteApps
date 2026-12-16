@@ -5,6 +5,7 @@ import {
   getAuthUser,
   getNumericUserId,
 } from "../utils/auth";
+import { formatCalories } from "../utils/formatCalories";
 import type { SyncStatus } from "../utils/syncStatus";
 import { BarcodeScannerPanel } from "./BarcodeScannerPanel";
 import { MemberHeaderActions } from "../components/MemberHeaderActions";
@@ -816,7 +817,7 @@ function MealCard({
       ...newItems[idx],
       name: editForm.name.trim() || newItems[idx].name,
       detail: editForm.detail.trim(),
-      calories: String(Math.round(rawCal)),
+      calories: String(rawCal),
       nutrients: [
         Number((oldNutrients[0] * ratio).toFixed(1)),
         Number((oldNutrients[1] * ratio).toFixed(1)),
@@ -963,7 +964,7 @@ function MealCard({
                       <span
                         className={`text-xs leading-[18px] text-[#203d32] ${semiboldClass}`}
                       >
-                        {item.calories} kkal
+                        {formatCalories(Number(item.calories))} kkal
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -2128,7 +2129,6 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     meals: Meal[],
     targetOverride?: number,
     serverTotals?: {
-      total_kalori_kkal?: number;
       total_protein_g?: number;
       total_karbo_g?: number;
       total_lemak_g?: number;
@@ -2139,26 +2139,21 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
     let totalCarb = 0;
     let totalFat = 0;
 
-    if (
-      serverTotals &&
-      typeof serverTotals.total_kalori_kkal === "number" &&
-      Number.isFinite(serverTotals.total_kalori_kkal)
-    ) {
-      totalCal = Math.max(0, serverTotals.total_kalori_kkal);
-      totalProt = Math.max(0, Number(serverTotals.total_protein_g) || 0);
-      totalCarb = Math.max(0, Number(serverTotals.total_karbo_g) || 0);
-      totalFat = Math.max(0, Number(serverTotals.total_lemak_g) || 0);
-    } else {
-      meals.forEach((m) => {
-        m.items.forEach((it) => {
-          totalCal += Math.max(0, parseFloat(it.calories) || 0);
-          if (it.nutrients && it.nutrients.length === 3) {
-            totalProt += Math.max(0, Number(it.nutrients[0]) || 0);
-            totalCarb += Math.max(0, Number(it.nutrients[1]) || 0);
-            totalFat += Math.max(0, Number(it.nutrients[2]) || 0);
-          }
-        });
+    meals.forEach((m) => {
+      m.items.forEach((it) => {
+        totalCal += Math.max(0, parseFloat(it.calories) || 0);
+        if (it.nutrients && it.nutrients.length === 3) {
+          totalProt += Math.max(0, Number(it.nutrients[0]) || 0);
+          totalCarb += Math.max(0, Number(it.nutrients[1]) || 0);
+          totalFat += Math.max(0, Number(it.nutrients[2]) || 0);
+        }
       });
+    });
+
+    if (serverTotals) {
+      totalProt = Math.max(0, Number(serverTotals.total_protein_g) || totalProt);
+      totalCarb = Math.max(0, Number(serverTotals.total_karbo_g) || totalCarb);
+      totalFat = Math.max(0, Number(serverTotals.total_lemak_g) || totalFat);
     }
 
     const roundedTotalCal = Math.round(totalCal);
@@ -2221,7 +2216,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
                         `${Math.round(Number(it.berat_gram) || 100)} g`
                     ),
                     gram: Math.round(Number(it.berat_gram) || 100),
-                    cal: Math.round(Number(it.kalori) || 0),
+                    cal: Number(it.kalori) || 0,
                     prot: Number(it.protein_g) || 0,
                     carb: Number(it.karbohidrat_g) || 0,
                     fat: Number(it.lemak_g) || 0,
@@ -2273,7 +2268,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
               id_food_log: row.id_food_log,
               name: row.nama_makanan,
               detail: `${Math.round(row.estimasi_gram)} g`,
-              calories: String(Math.round(row.kalori)),
+              calories: String(row.kalori),
               nutrients: [
                 Number(row.protein_g) || 0,
                 Number(row.karbo_g) || 0,
@@ -2440,9 +2435,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
               payload.portionMultiplier * payload.baseGram
           )} g`,
         calories: String(
-          Math.round(
-            savedRow?.kalori ?? payload.calPer100g * payload.portionMultiplier
-          )
+          savedRow?.kalori ?? payload.calPer100g * payload.portionMultiplier
         ),
         nutrients: [
           Number(
@@ -2534,7 +2527,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
         detail: `${menu.servingLabel} • ${Math.round(
           savedRow?.estimasi_gram || menu.gram
         )} g`,
-        calories: String(Math.round(savedRow?.kalori ?? menu.cal)),
+        calories: String(savedRow?.kalori ?? menu.cal),
         nutrients: [
           Number(savedRow?.protein_g ?? menu.prot),
           Number(savedRow?.karbo_g ?? menu.carb),
@@ -2865,9 +2858,8 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
             <p
               className={`text-[10px] leading-[15px] text-[#728078] ${textClass}`}
             >
-              Kalori per item dalam kkal. Nutrisi dan porsi merupakan estimasi;
-              pembulatan dapat membuat kalori sedikit berbeda dari perhitungan
-              makro.
+              Kalori per item ditampilkan hingga 1 desimal. Nutrisi dan porsi
+              merupakan estimasi.
             </p>
           </div>
           <div className="w-full min-w-0 flex-1">
@@ -2973,7 +2965,7 @@ export const FoodJournalWorkspaceSection = (): ReactElement => {
                         <span
                           className={`absolute top-2.5 right-2.5 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] text-[#203d32] shadow-2xs ${boldClass}`}
                         >
-                          {rec.cal} kkal
+                          {formatCalories(rec.cal)} kkal
                         </span>
                       </div>
 

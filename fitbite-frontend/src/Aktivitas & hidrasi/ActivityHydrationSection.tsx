@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useLocation } from "react-router-dom";
 import { getAuthUser, getNumericUserId } from "../utils/auth";
+import { formatCalories } from "../utils/formatCalories";
 import {
   getCurrentBodyWeight,
   getCurrentWaterTarget,
@@ -1017,7 +1018,7 @@ export const ActivityAndHydrationSection = (): ReactElement => {
                             {activity.waktu_mulai} • {activity.durasi_menit} menit • {activity.met.toLocaleString("id-ID")} MET
                           </span>
                         </div>
-                        <strong className="text-sm text-[#124b39]">{Math.round(activity.kalori_terbakar)} kkal</strong>
+                        <strong className="text-sm text-[#124b39]">{formatCalories(activity.kalori_terbakar)} kkal</strong>
                       </div>
                       {itemBonusMl > 0 && (
                         <span className="ml-[50px] mt-2 inline-block rounded-full bg-[#ecf5f7] px-2.5 py-1 text-[11px] font-semibold text-[#4b8dab]">
