@@ -183,6 +183,7 @@ def _fetch_all_safe_users(db: Session) -> list[AdminUserItem]:
     maupun kolom/tabel kesehatan pribadi pengguna.
     """
     raw_rows: list[dict[str, Any]] = []
+    db_read_succeeded = False
     try:
         has_updated_at = db.execute(
             text(
@@ -230,11 +231,12 @@ def _fetch_all_safe_users(db: Session) -> list[AdminUserItem]:
 
         rows = db.execute(query).mappings().all()
         raw_rows = [dict(r) for r in rows]
+        db_read_succeeded = True
     except Exception as exc:
         print(f"[WARN] Admin users DB fallback: {exc}")
         raw_rows = []
 
-    if not raw_rows:
+    if not raw_rows and not db_read_succeeded:
         for f_user in FALLBACK_USERS.values():
             raw_rows.append(
                 {

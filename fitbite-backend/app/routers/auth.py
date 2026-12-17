@@ -8,7 +8,7 @@ import re
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from app.services.health_profile_store import (
@@ -315,3 +315,72 @@ def get_current_user_profile(token: str | None = None):
             "role": payload.get("role"),
         }
     }
+
+
+@router.delete("/me")
+def delete_current_user(authorization: str | None = Header(default=None)):
+    """Menghapus akun aktif beserta data terkait yang terhubung dengan ON DELETE CASCADE."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Autentikasi diperlukan.")
+
+    payload = verify_access_token(authorization[7:].strip())
+    if not payload:
+        raise HTTPException(status_code=401, detail="Sesi tidak valid atau telah kedaluwarsa.")
+    if payload.get("role") != "user":
+        raise HTTPException(status_code=403, detail="Akun Administrator tidak dapat dihapus.")
+
+    user_id = str(payload.get("sub") or "")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="ID pengguna tidak ditemukan pada sesi.")
+
+    fallback_entry = next(
+        (
+            (email, user)
+            for email, user in FALLBACK_USERS.items()
+            if str(user.get("id_user")) == user_id and user.get("role") == "user"
+        ),
+        None,
+    )
+    conn = get_pg_connection()
+    if conn is None:
+        if fallback_entry is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Database tidak tersedia. Akun belum dihapus; silakan coba kembali.",
+            )
+        FALLBACK_USERS.pop(fallback_entry[0], None)
+        return {"status": "success", "message": "Akun dan data terkait berhasil dihapus."}
+
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            DELETE FROM users
+            WHERE CAST(id_user AS TEXT) = %s AND role = 'user'
+            RETURNING email;
+            """,
+            (user_id,),
+        )
+        deleted_row = cur.fetchone()
+        if deleted_row:
+            conn.commit()
+            FALLBACK_USERS.pop(str(deleted_row[0]).strip().lower(), None)
+        elif fallback_entry:
+            conn.rollback()
+            FALLBACK_USERS.pop(fallback_entry[0], None)
+        else:
+            conn.rollback()
+            raise HTTPException(status_code=404, detail="Akun pengguna tidak ditemukan.")
+        cur.close()
+        return {"status": "success", "message": "Akun dan data terkait berhasil dihapus."}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        conn.rollback()
+        print(f"[ERROR] Account deletion failed: {exc}")
+        raise HTTPException(
+            status_code=500,
+            detail="Gagal menghapus akun. Silakan coba kembali.",
+        ) from exc
+    finally:
+        conn.close()

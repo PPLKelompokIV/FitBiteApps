@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   Target,
-  Download,
   Clock,
   BellOff,
   GlassWater,
@@ -22,7 +21,9 @@ import {
   getAuthUser,
   getAuthUserInitials,
   getAuthUserName,
+  getAuthToken,
   getNumericUserId,
+  logout,
 } from "../utils/auth";
 import type { SyncStatus } from "../utils/syncStatus";
 import {
@@ -196,12 +197,10 @@ export const ProfileAndReminderSettingsSection = () => {
   const reminderCheckInFlightRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const [personalization, setPersonalization] = useState(false);
   const [healthProfile, setHealthProfile] = useState<HealthProfile | null>(null);
   const [profileError, setProfileError] = useState("");
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("Memuat data");
   const [targetWeight, setTargetWeight] = useState("");
-  const [foodPhotos, setFoodPhotos] = useState(false);
   const [remindersList, setRemindersList] = useState<Reminder[]>(defaultReminders);
   const [enabledReminders, setEnabledReminders] = useState<boolean[]>(
     defaultReminders.map(() => true)
@@ -213,6 +212,7 @@ export const ProfileAndReminderSettingsSection = () => {
   >("default");
   const [pushLoading, setPushLoading] = useState(false);
   const [confirmation, setConfirmation] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -226,7 +226,6 @@ export const ProfileAndReminderSettingsSection = () => {
         setTargetWeight(
           profile.target_berat_badan_kg?.toString().replace(".", ",") || "",
         );
-        setPersonalization(profile.persetujuan_personalisasi);
         setSyncStatus((current) =>
           current === "Gagal sinkron" || current === "Data tersimpan"
             ? current
@@ -404,6 +403,52 @@ export const ProfileAndReminderSettingsSection = () => {
     setTimeout(() => {
       setToast((prev) => ({ ...prev, show: false }));
     }, 3500);
+  };
+
+  const handleDeleteAccount = async () => {
+    if (confirmation !== "HAPUS AKUN" || deletingAccount) return;
+
+    const token = getAuthToken();
+    if (!token) {
+      showToastMsg(
+        "Sesi tidak ditemukan",
+        "Silakan masuk kembali sebelum menghapus akun.",
+        "error",
+      );
+      return;
+    }
+
+    setDeletingAccount(true);
+    try {
+      const response = await fetch("http://127.0.0.1:8000/api/auth/me", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const responseBody: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        let message = `Penghapusan akun gagal (${response.status}).`;
+        if (
+          typeof responseBody === "object" &&
+          responseBody !== null &&
+          "detail" in responseBody &&
+          typeof responseBody.detail === "string"
+        ) {
+          message = responseBody.detail;
+        }
+        throw new Error(message);
+      }
+
+      logout(navigate);
+    } catch (error) {
+      showToastMsg(
+        "Akun belum dihapus",
+        error instanceof Error
+          ? error.message
+          : "Tidak dapat menghubungi server. Silakan coba kembali.",
+        "error",
+      );
+      setDeletingAccount(false);
+    }
   };
 
   // 1. FIT-173: Cek izin notifikasi browser & sinkronkan Service Worker + Web Push otomatis
@@ -693,7 +738,7 @@ export const ProfileAndReminderSettingsSection = () => {
           target_berat_badan_kg: parsedTargetWeight,
           tujuan_kebugaran: healthProfile.tujuan_kebugaran,
           tingkat_aktivitas: healthProfile.tingkat_aktivitas,
-          persetujuan_personalisasi: personalization,
+          persetujuan_personalisasi: healthProfile.persetujuan_personalisasi,
         } satisfies HealthProfilePayload);
         setHealthProfile(updatedProfile);
         setTargetWeight(
@@ -958,7 +1003,7 @@ export const ProfileAndReminderSettingsSection = () => {
                 Sehat dengan ritmemu sendiri.
               </h1>
               <p className="mt-1 text-[13px] leading-[19.5px] text-[#728078]">
-                Atur profil, pengingat, dan kendali atas data pribadimu.
+                Atur profil kesehatan dan pengingat harianmu.
               </p>
             </div>
             <button
@@ -983,9 +1028,9 @@ export const ProfileAndReminderSettingsSection = () => {
           </div>
 
           {/* 2 Kolom Utama */}
-          <div className="flex w-full items-start gap-6">
-            {/* Kolom Kiri: Profil & Privasi */}
-            <div className="flex w-[380px] shrink-0 flex-col gap-5">
+          <div className="grid w-full grid-cols-1 items-start gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
+            {/* Kolom Kiri: Profil & Tujuan Kesehatan */}
+            <div className="flex w-full flex-col gap-5">
               {/* Kartu 1: Akun & profil tubuh */}
               <Card
                 title="Akun & profil tubuh"
@@ -1170,65 +1215,6 @@ export const ProfileAndReminderSettingsSection = () => {
                 </div>
               </Card>
 
-              {/* Kartu 3: Privasi dalam kendalimu */}
-              <Card title="Privasi dalam kendalimu">
-                <div className="flex w-full flex-col gap-4">
-                  <div className="flex w-full items-center justify-between gap-4">
-                    <div className="flex-1">
-                      <h3 className="text-[13px] font-semibold leading-[19px] text-[#203d32]">
-                        Personalisasi target
-                      </h3>
-                      <p className="text-[11px] leading-[16px] text-[#728078]">
-                        Gunakan profil dan Body Check untuk estimasi.
-                      </p>
-                    </div>
-                    <Toggle
-                      checked={personalization}
-                      onChange={() => setPersonalization(!personalization)}
-                      label="Personalisasi target"
-                    />
-                  </div>
-
-                  <div className="flex w-full items-center justify-between gap-4">
-                    <div className="flex-1">
-                      <h3 className="text-[13px] font-semibold leading-[19px] text-[#203d32]">
-                        Simpan foto makanan
-                      </h3>
-                      <p className="text-[11px] leading-[16px] text-[#728078]">
-                        Nonaktif: foto tidak disimpan setelah ditinjau.
-                      </p>
-                    </div>
-                    <Toggle
-                      checked={foodPhotos}
-                      onChange={() => setFoodPhotos(!foodPhotos)}
-                      label="Simpan foto makanan"
-                    />
-                  </div>
-                </div>
-
-                <div className="h-px w-full bg-[#e1e7df]" />
-
-                <p className="text-[11px] leading-[16.5px] text-[#728078]">
-                  Administrator tidak dapat melihat berat, riwayat kesehatan,
-                  foto, maupun jurnalmu.
-                </p>
-
-                <button
-                  type="button"
-                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-[10px] border border-[#e1e7df] bg-white hover:bg-[#f4f7f3] text-xs font-semibold text-[#167653] transition-colors"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>Unduh data saya</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#167653] hover:underline"
-                >
-                  <span>Baca kebijakan privasi</span>
-                  <ArrowRight className="h-3 w-3" />
-                </button>
-              </Card>
             </div>
 
             {/* Kolom Kanan: Pengingat & Notifikasi (PBI-11, PBI-12, PBI-23) */}
@@ -1428,6 +1414,7 @@ export const ProfileAndReminderSettingsSection = () => {
                 </div>
                 <button
                   type="button"
+                  onClick={() => logout(navigate)}
                   className="inline-flex min-h-[40px] items-center gap-2 rounded-[10px] border border-[#e1e7df] bg-white hover:bg-[#f4f7f3] px-4 text-xs font-semibold text-[#167653] transition-colors"
                 >
                   <LogOut className="h-4 w-4" />
@@ -1484,10 +1471,18 @@ export const ProfileAndReminderSettingsSection = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={confirmation !== "HAPUS AKUN"}
+                  disabled={confirmation !== "HAPUS AKUN" || deletingAccount}
+                  onClick={handleDeleteAccount}
                   className="min-h-[40px] rounded-[10px] border border-[#ebcfc9] bg-white px-4 text-xs font-semibold text-[#b15348] disabled:cursor-not-allowed disabled:opacity-60 hover:bg-[#fae3de] transition-colors"
                 >
-                  Hapus akun permanen
+                  {deletingAccount ? (
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Menghapus...
+                    </span>
+                  ) : (
+                    "Hapus akun permanen"
+                  )}
                 </button>
               </div>
             </div>
